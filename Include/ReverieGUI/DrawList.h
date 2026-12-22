@@ -1,0 +1,96 @@
+#pragma once
+#include <cstdint>
+#include <initializer_list>
+#include <span>
+#include <vector>
+
+#include "ReverieGUI/Texture.h"
+#include "ReverieGUI/Types.h"
+
+namespace Reverie
+{
+	// ---------------------------------------------------------------- 그리기 데이터
+
+	// 백엔드의 정점 입력과 배치가 같다: float2 위치, float2 uv, R8G8B8A8_UNORM 색
+	struct Vertex
+	{
+		Vec2  position;   // 화면 픽셀
+		Vec2  uv;
+		Color color;
+	};
+	static_assert(sizeof(Vertex) == 20);
+
+	using Index = std::uint32_t;
+
+	// 텍스처와 클립이 같은 도형을 묶은 것. 드로우 콜 하나가 된다.
+	struct DrawCommand
+	{
+		Rect          clipRect;
+		TextureId     texture = InvalidTexture;
+		std::uint32_t firstIndex = 0;   // 같은 DrawList의 인덱스 배열 안에서의 위치
+		std::uint32_t indexCount = 0;
+	};
+
+	// ---------------------------------------------------------------- DrawList
+
+	// 도형을 정점, 인덱스, 명령으로 쌓는다. 먼저 넣은 것이 아래에 그려진다.
+	class DrawList
+	{
+	public:
+		// 단색 도형이 쓰는 흰 픽셀. 단색도 텍스처를 쓰므로 셰이더가 하나로 끝난다.
+		struct WhitePixel
+		{
+			TextureId texture = InvalidTexture;
+			Vec2      uv;
+		};
+
+		// 내용을 비우고 새 프레임을 시작한다. 메모리는 유지한다. Context가 부른다.
+		void Reset(WhitePixel _white, const Rect& _fullClip);
+
+		// 클립. 항상 바깥 클립과 겹치는 부분만 남는다.
+		void PushClipRect(const Rect& _rect);
+		void PopClipRect();
+		[[nodiscard]] const Rect& GetClipRect() const { return clipStack.back(); }
+		[[nodiscard]] std::size_t GetClipDepth() const { return clipStack.size(); }   // 1이면 Push한 것이 없다
+
+		// 도형. 테두리 두께는 사각형 안쪽으로 들어간다.
+		void AddRectFilled(const Rect& _rect, Color _color, float _rounding = 0.0f);
+		void AddRect(const Rect& _rect, Color _color, float _rounding = 0.0f, float _thickness = 1.0f);
+		void AddImage(TextureId _texture, const Rect& _rect, const Rect& _uv = { 0.0f, 0.0f, 1.0f, 1.0f }, Color _tint = White);
+
+		// 결과
+		[[nodiscard]] std::span<const Vertex>      GetVertices() const { return vertices; }
+		[[nodiscard]] std::span<const Index>       GetIndices() const { return indices; }
+		[[nodiscard]] std::span<const DrawCommand> GetCommands() const { return commands; }
+		[[nodiscard]] bool                         IsEmpty() const { return indices.empty(); }
+
+	private:
+		[[nodiscard]] bool IsClipped(const Rect& _rect) const { return _rect.Intersect(clipStack.back()).IsEmpty(); }
+
+		// 배칭 규칙은 여기에만 있다. 텍스처나 클립이 바뀔 때만 명령을 새로 만든다.
+		void AddIndices(TextureId _texture, std::initializer_list<Index> _indices);
+		void AddQuad(TextureId _texture, const Rect& _rect, const Rect& _uv, Color _color);
+
+		WhitePixel               white;
+		std::vector<Vertex>      vertices;
+		std::vector<Index>       indices;
+		std::vector<DrawCommand> commands;
+		std::vector<Rect>        clipStack = { Rect{} };
+		std::vector<Vec2>        outline;        // 둥근 사각형을 만들 때 쓰는 임시 꼭짓점
+		std::vector<Vec2>        innerOutline;
+	};
+
+	// ---------------------------------------------------------------- DrawData
+
+	// 한 프레임의 결과 전체. 백엔드는 이것만 받는다. 다음 BeginFrame 전까지 유효하다.
+	struct DrawData
+	{
+		Vec2                         displaySize;
+		std::vector<const DrawList*> lists;             // 앞에서부터 그린다. 비어 있는 것은 없다
+		std::uint32_t                totalVertices = 0;
+		std::uint32_t                totalIndices = 0;
+
+		// 그리기 전에 처리한다. 한 번만 나오므로 화면을 그리지 않는 프레임에도 처리해야 한다.
+		std::vector<TextureRequest>  textureRequests;
+	};
+}

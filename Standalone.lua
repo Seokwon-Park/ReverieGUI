@@ -4,5 +4,6 @@ workspace "ReverieGUI"
     startproject "ReverieGUI.Example"
 
 include "premake5.lua"
+include "Backends"
 include "Example"
 include "Tests"

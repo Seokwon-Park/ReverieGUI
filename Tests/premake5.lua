@@ -35,6 +35,12 @@ project "ReverieGUI.Tests"
 
     filter "system:windows"
         systemversion "latest"
+        includedirs { "%{wks.location}/Backends/Renderer/DX11" }
+        links { "ReverieGUI.DX11" }
+        defines { "NOMINMAX", "WIN32_LEAN_AND_MEAN" }
+
+    filter "not system:windows"
+        removefiles { "Source/DX11*.cpp" }
 
     filter "action:vs*"
         conformancemode "On"

@@ -1,18 +1,200 @@
+// 창과 DX11 디바이스를 만들고 ReverieGUI로 그린다.
+// 창, 디바이스, 스왑체인은 앱의 것이고 ReverieGUI는 받아서 쓰기만 한다.
+#include <chrono>
 #include <cstdio>
 
+#include <Windows.h>
+#include <d3d11.h>
+#include <dxgi1_3.h>
+#include <wrl/client.h>
+
+#include <ReverieDX11.h>
 #include <ReverieGUI/ReverieGUI.h>
 
-// 아직 창이 없다. 창과 백엔드가 생기기 전까지는 프레임 흐름만 보여 준다.
-int main()
-{
-	Reverie::Context context;
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxgi.lib")
 
-	for (int i = 0; i < 3; ++i)
+using Microsoft::WRL::ComPtr;
+
+namespace
+{
+	LRESULT CALLBACK WindowProc(HWND _window, UINT _message, WPARAM _wParam, LPARAM _lParam)
 	{
-		context.BeginFrame(1.0f / 60.0f, { 1280.0f, 720.0f });
-		context.EndFrame();
+		if (_message == WM_DESTROY)
+		{
+			PostQuitMessage(0);
+			return 0;
+		}
+		return DefWindowProcW(_window, _message, _wParam, _lParam);
 	}
 
-	std::printf("ReverieGUI: %llu frames\n", static_cast<unsigned long long>(context.GetFrameCount()));
-	return 0;
+	HWND CreateMainWindow()
+	{
+		// 배율이 100%가 아닌 모니터에서도 좌표 1이 실제 픽셀 1이 되게 한다
+		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+		WNDCLASSW windowClass = {};
+		windowClass.lpfnWndProc = WindowProc;
+		windowClass.hInstance = GetModuleHandleW(nullptr);
+		windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+		windowClass.lpszClassName = L"ReverieGUI.Example";
+		if (RegisterClassW(&windowClass) == 0)
+			return nullptr;
+
+		return CreateWindowExW(0, windowClass.lpszClassName, L"ReverieGUI Example", WS_OVERLAPPEDWINDOW,
+			CW_USEDEFAULT, CW_USEDEFAULT, 960, 600, nullptr, nullptr, windowClass.hInstance, nullptr);
+	}
+
+	struct Graphics
+	{
+		ComPtr<ID3D11Device>           device;
+		ComPtr<ID3D11DeviceContext>    context;
+		ComPtr<IDXGISwapChain1>        swapChain;
+		ComPtr<ID3D11RenderTargetView> target;
+		UINT width = 0;
+		UINT height = 0;
+
+		bool Create(HWND _window)
+		{
+			UINT flags = 0;
+#ifdef _DEBUG
+			flags |= D3D11_CREATE_DEVICE_DEBUG;
+#endif
+			HRESULT result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context);
+			if (FAILED(result) && flags != 0)   // Windows의 "그래픽 도구"가 없으면 디버그 디바이스를 만들 수 없다
+				result = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context);
+			if (FAILED(result))
+				return false;
+
+			ComPtr<IDXGIFactory2> factory;
+			if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory))))
+				return false;
+
+			DXGI_SWAP_CHAIN_DESC1 desc = {};
+			desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+			desc.SampleDesc.Count = 1;
+			desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+			desc.BufferCount = 2;
+			desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+			desc.Scaling = DXGI_SCALING_NONE;
+			return SUCCEEDED(factory->CreateSwapChainForHwnd(device.Get(), _window, &desc, nullptr, nullptr, &swapChain));
+		}
+
+		bool Resize(UINT _width, UINT _height)
+		{
+			if (target && _width == width && _height == height)
+				return true;
+
+			context->OMSetRenderTargets(0, nullptr, nullptr);   // 백 버퍼를 붙잡고 있으면 크기를 바꿀 수 없다
+			target.Reset();
+			if (FAILED(swapChain->ResizeBuffers(0, _width, _height, DXGI_FORMAT_UNKNOWN, 0)))
+				return false;
+
+			ComPtr<ID3D11Texture2D> backBuffer;
+			if (FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer))))
+				return false;
+			if (FAILED(device->CreateRenderTargetView(backBuffer.Get(), nullptr, &target)))
+				return false;
+
+			width = _width;
+			height = _height;
+			return true;
+		}
+	};
+
+	// 위젯이 생기기 전까지 DrawList로 그릴 수 있는 것을 보여 준다
+	void DrawDemo(Reverie::DrawList& _draw)
+	{
+		using Reverie::Color;
+
+		constexpr Color Panel = Color::FromBytes(38, 41, 52);
+		constexpr Color Border = Color::FromBytes(70, 76, 96);
+		constexpr Color Accent = Color::FromBytes(112, 130, 240);
+
+		const Reverie::Rect panel = { 40, 40, 360, 300 };
+		_draw.AddRectFilled(panel, Panel, 12.0f);
+		_draw.AddRect(panel, Border, 12.0f, 2.0f);
+
+		// 버튼 모양: 채움, 테두리만, 각진 것
+		_draw.AddRectFilled({ 64, 64, 140, 36 }, Accent, 8.0f);
+		_draw.AddRect({ 220, 64, 156, 36 }, Accent, 8.0f, 2.0f);
+		_draw.AddRectFilled({ 64, 116, 140, 36 }, Border);
+
+		// 반투명 겹침
+		_draw.AddRectFilled({ 64, 176, 100, 70 }, Color::FromBytes(230, 90, 90, 160));
+		_draw.AddRectFilled({ 120, 206, 100, 70 }, Color::FromBytes(90, 200, 130, 160));
+
+		// 클립: 원이 상자 밖으로 나가지 않는다
+		const Reverie::Rect clip = { 250, 176, 126, 100 };
+		_draw.PushClipRect(clip);
+		_draw.AddRectFilled({ 290, 200, 140, 140 }, Color::FromBytes(240, 190, 90), 70.0f);
+		_draw.PopClipRect();
+		_draw.AddRect(clip, Border);
+	}
+}
+
+int main()
+{
+	const HWND window = CreateMainWindow();
+	Graphics graphics;
+	if (window == nullptr || !graphics.Create(window))
+	{
+		std::printf("창이나 DX11 디바이스를 만들지 못했다\n");
+		return 1;
+	}
+
+	Reverie::Context context;
+	Reverie::DX11Renderer renderer;
+	if (!renderer.Initialize(graphics.device.Get(), graphics.context.Get()))
+	{
+		std::printf("DX11 렌더러를 초기화하지 못했다\n");
+		return 1;
+	}
+
+	ShowWindow(window, SW_SHOWDEFAULT);
+
+	auto previous = std::chrono::steady_clock::now();
+	while (true)
+	{
+		MSG message = {};
+		while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+		{
+			if (message.message == WM_QUIT)
+				return 0;
+			TranslateMessage(&message);
+			DispatchMessageW(&message);
+		}
+
+		RECT client = {};
+		GetClientRect(window, &client);
+		if (client.right <= 0 || client.bottom <= 0)   // 최소화됨. 메시지가 올 때까지 쉰다
+		{
+			WaitMessage();
+			continue;
+		}
+		if (!graphics.Resize(static_cast<UINT>(client.right), static_cast<UINT>(client.bottom)))
+		{
+			std::printf("스왑체인 크기를 바꾸지 못했다\n");
+			return 1;
+		}
+
+		const auto now = std::chrono::steady_clock::now();
+		const float deltaTime = std::chrono::duration<float>(now - previous).count();
+		previous = now;
+
+		context.BeginFrame(deltaTime, { static_cast<float>(client.right), static_cast<float>(client.bottom) });
+		DrawDemo(context.GetDrawList());
+		context.EndFrame();
+
+		constexpr float Background[4] = { 0.09f, 0.10f, 0.13f, 1.0f };
+		graphics.context->ClearRenderTargetView(graphics.target.Get(), Background);
+		graphics.context->OMSetRenderTargets(1, graphics.target.GetAddressOf(), nullptr);
+		renderer.Render(context.GetDrawData());
+
+		if (FAILED(graphics.swapChain->Present(1, 0)))
+		{
+			std::printf("화면에 표시하지 못했다 (디바이스가 사라졌을 수 있다)\n");
+			return 1;
+		}
+	}
 }

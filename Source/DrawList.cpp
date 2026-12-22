@@ -1,0 +1,161 @@
+#include "ReverieGUI/DrawList.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+#include "ReverieGUI/Core.h"
+
+namespace Reverie
+{
+	namespace
+	{
+		constexpr float MinRounding = 0.5f;   // 이보다 작으면 눈에 보이지 않으므로 각진 사각형으로 그린다
+
+		// 모서리 하나(90도)를 선분 몇 개로 나눌지. 실제 원호와 0.15픽셀 넘게 벗어나지 않게 한다.
+		int CalculateCornerSegments(float _radius)
+		{
+			if (_radius <= MinRounding)
+				return 0;
+
+			constexpr float MaxError = 0.15f;
+			const float angle = 2.0f * std::acos(1.0f - MaxError / _radius);
+			return std::max(2, static_cast<int>(std::ceil(std::numbers::pi_v<float> * 0.5f / angle)));
+		}
+
+		// 왼쪽 위 모서리부터 시계 방향. 점은 항상 (_segments + 1) * 4개다.
+		void BuildOutline(std::vector<Vec2>& _points, const Rect& _rect, float _radius, int _segments)
+		{
+			constexpr float HalfPi = std::numbers::pi_v<float> * 0.5f;
+			const float left = _rect.x + _radius;
+			const float top = _rect.y + _radius;
+			const float right = _rect.Right() - _radius;
+			const float bottom = _rect.Bottom() - _radius;
+			const Vec2 centers[4] = { { left, top }, { right, top }, { right, bottom }, { left, bottom } };
+
+			_points.clear();
+			for (int corner = 0; corner < 4; ++corner)
+			{
+				for (int i = 0; i <= _segments; ++i)
+				{
+					const float t = _segments > 0 ? static_cast<float>(i) / static_cast<float>(_segments) : 0.0f;
+					const float angle = HalfPi * (static_cast<float>(corner) + 2.0f + t);   // y가 아래라 각도가 늘면 시계 방향
+					_points.push_back(centers[corner] + Vec2(std::cos(angle), std::sin(angle)) * _radius);
+				}
+			}
+		}
+
+		float ClampRounding(const Rect& _rect, float _rounding)
+		{
+			const float radius = std::min(_rounding, std::min(_rect.w, _rect.h) * 0.5f);
+			return radius > MinRounding ? radius : 0.0f;
+		}
+	}
+
+	void DrawList::Reset(WhitePixel _white, const Rect& _fullClip)
+	{
+		white = _white;
+		vertices.clear();
+		indices.clear();
+		commands.clear();
+		clipStack.assign(1, _fullClip);
+	}
+
+	void DrawList::PushClipRect(const Rect& _rect)
+	{
+		clipStack.push_back(_rect.Intersect(clipStack.back()));
+	}
+
+	void DrawList::PopClipRect()
+	{
+		RV_ASSERT(clipStack.size() > 1 && "PushClipRect보다 PopClipRect를 많이 불렀다");
+		if (clipStack.size() > 1)
+			clipStack.pop_back();
+	}
+
+	void DrawList::AddRectFilled(const Rect& _rect, Color _color, float _rounding)
+	{
+		if (_color.A() == 0 || IsClipped(_rect))
+			return;
+
+		const float radius = ClampRounding(_rect, _rounding);
+		if (radius == 0.0f)
+		{
+			AddQuad(white.texture, _rect, { white.uv.x, white.uv.y, 0.0f, 0.0f }, _color);
+			return;
+		}
+
+		BuildOutline(outline, _rect, radius, CalculateCornerSegments(radius));
+
+		const Index base = static_cast<Index>(vertices.size());
+		const Index count = static_cast<Index>(outline.size());
+		for (const Vec2& point : outline)
+			vertices.push_back({ point, white.uv, _color });
+
+		for (Index i = 1; i + 1 < count; ++i)   // 볼록 다각형이라 첫 점에서 부채꼴로 채우면 된다
+			AddIndices(white.texture, { base, base + i, base + i + 1 });
+	}
+
+	void DrawList::AddRect(const Rect& _rect, Color _color, float _rounding, float _thickness)
+	{
+		if (_color.A() == 0 || _thickness <= 0.0f || IsClipped(_rect))
+			return;
+
+		// 안쪽이 남지 않을 만큼 두꺼우면 채운 것과 같다
+		if (_thickness * 2.0f >= std::min(_rect.w, _rect.h))
+		{
+			AddRectFilled(_rect, _color, _rounding);
+			return;
+		}
+
+		// 바깥 윤곽과 안쪽 윤곽 사이를 띠로 잇는다. 겹치는 삼각형이 없어서 반투명 색도 얼룩지지 않는다.
+		const float radius = ClampRounding(_rect, _rounding);
+		const int segments = CalculateCornerSegments(radius);
+		const Rect inner = { _rect.x + _thickness, _rect.y + _thickness, _rect.w - _thickness * 2.0f, _rect.h - _thickness * 2.0f };
+		BuildOutline(outline, _rect, radius, segments);
+		BuildOutline(innerOutline, inner, std::max(0.0f, radius - _thickness), segments);
+
+		const Index base = static_cast<Index>(vertices.size());
+		const Index count = static_cast<Index>(outline.size());
+		for (Index i = 0; i < count; ++i)
+		{
+			vertices.push_back({ outline[i], white.uv, _color });
+			vertices.push_back({ innerOutline[i], white.uv, _color });
+		}
+		for (Index i = 0; i < count; ++i)
+		{
+			const Index current = base + i * 2;
+			const Index next = base + (i + 1) % count * 2;
+			AddIndices(white.texture, { current, next, next + 1, current, next + 1, current + 1 });
+		}
+	}
+
+	void DrawList::AddImage(TextureId _texture, const Rect& _rect, const Rect& _uv, Color _tint)
+	{
+		RV_ASSERT(_texture != InvalidTexture);
+		if (_texture == InvalidTexture || _tint.A() == 0 || IsClipped(_rect))
+			return;
+
+		AddQuad(_texture, _rect, _uv, _tint);
+	}
+
+	void DrawList::AddIndices(TextureId _texture, std::initializer_list<Index> _indices)
+	{
+		const Rect& clip = clipStack.back();
+		if (commands.empty() || commands.back().texture != _texture || !(commands.back().clipRect == clip))
+			commands.push_back({ clip, _texture, static_cast<std::uint32_t>(indices.size()), 0 });
+
+		indices.insert(indices.end(), _indices);
+		commands.back().indexCount += static_cast<std::uint32_t>(_indices.size());
+	}
+
+	void DrawList::AddQuad(TextureId _texture, const Rect& _rect, const Rect& _uv, Color _color)
+	{
+		const Index base = static_cast<Index>(vertices.size());
+		vertices.push_back({ { _rect.x, _rect.y }, { _uv.x, _uv.y }, _color });
+		vertices.push_back({ { _rect.Right(), _rect.y }, { _uv.Right(), _uv.y }, _color });
+		vertices.push_back({ { _rect.Right(), _rect.Bottom() }, { _uv.Right(), _uv.Bottom() }, _color });
+		vertices.push_back({ { _rect.x, _rect.Bottom() }, { _uv.x, _uv.Bottom() }, _color });
+		AddIndices(_texture, { base, base + 1, base + 2, base, base + 2, base + 3 });
+	}
+}

@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 
+#include "ReverieGUI/DrawList.h"
 #include "ReverieGUI/Types.h"
 
 namespace Reverie
@@ -11,8 +12,9 @@ namespace Reverie
 	//   while (running)
 	//   {
 	//       context.BeginFrame(deltaTime, windowSize);
-	//       // 위젯 호출
+	//       context.GetDrawList().AddRectFilled({ 10, 10, 100, 30 }, Reverie::White);
 	//       context.EndFrame();
+	//       renderer.Render(context.GetDrawData());   // 백엔드
 	//   }
 	class Context
 	{
@@ -29,6 +31,10 @@ namespace Reverie
 		void BeginFrame(float _deltaTime, Vec2 _displaySize);
 		void EndFrame();
 
+		// 그리기. GetDrawList는 프레임 안에서, GetDrawData는 EndFrame 뒤에 부른다.
+		[[nodiscard]] DrawList&       GetDrawList();
+		[[nodiscard]] const DrawData& GetDrawData() const;
+
 		// 상태 조회
 		[[nodiscard]] bool          IsInFrame() const { return inFrame; }
 		[[nodiscard]] std::uint64_t GetFrameCount() const { return frameCount; }   // 지금까지 시작한 프레임 수
@@ -41,5 +47,9 @@ namespace Reverie
 		float         deltaTime = 0.0f;
 		std::uint64_t frameCount = 0;
 		bool          inFrame = false;
+
+		DrawList drawList;
+		DrawData drawData;
+		bool     whiteTextureRequested = false;
 	};
 }
