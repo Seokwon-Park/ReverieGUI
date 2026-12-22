@@ -42,6 +42,15 @@ project "ReverieGUI.Tests"
     filter "not system:windows"
         removefiles { "Source/DX11*.cpp", "Source/Win32*.cpp" }
 
+    filter {}
+    if RV_LIMINAL_DIR then
+        includedirs { "%{wks.location}/Backends/Platform/Liminal" }
+        externalincludedirs { path.join(RV_LIMINAL_DIR, "Include") }
+        links { "ReverieGUI.Liminal", "Liminal" }
+    else
+        removefiles { "Source/Liminal*.cpp" }
+    end
+
     filter "action:vs*"
         conformancemode "On"
         buildoptions { "/utf-8", "/Zc:__cplusplus", "/Zc:preprocessor" }

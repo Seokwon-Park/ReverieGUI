@@ -5,5 +5,8 @@ workspace "ReverieGUI"
 
 include "premake5.lua"
 include "Backends"
+if RV_LIMINAL_DIR then
+    include(RV_LIMINAL_DIR)
+end
 include "Example"
 include "Tests"

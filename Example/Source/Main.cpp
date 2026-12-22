@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,7 +18,12 @@
 
 #include <ReverieDX11.h>
 #include <ReverieGUI/ReverieGUI.h>
+#ifdef RV_EXAMPLE_LIMINAL
+#include <Liminal/Liminal.h>
+#include <ReverieLiminal.h>
+#else
 #include <ReverieWin32.h>
+#endif
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -26,6 +32,61 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
+	// 앱의 창과 백엔드. 창을 만드는 방법만 다르고 나머지 코드는 같다.
+#ifdef RV_EXAMPLE_LIMINAL
+	struct AppWindow
+	{
+		Liminal::Window*                        window = nullptr;
+		std::optional<Reverie::LiminalPlatform> platform;
+
+		~AppWindow()
+		{
+			platform.reset();
+			Liminal::Window::Destroy(window);
+			Liminal::Shutdown();
+		}
+
+		bool Create(Reverie::Context& _context)
+		{
+			Liminal::WindowDesc desc;
+			desc.title = "ReverieGUI Example (Liminal)";
+			desc.width = 960;
+			desc.height = 600;
+			desc.visible = false;
+			desc.systemImeUI = false;    // 조합 중인 글자는 InputText가 그린다
+			if (!Liminal::Initialize() || (window = Liminal::Window::Create(desc)) == nullptr)
+				return false;
+			platform.emplace(_context, *window);
+			return true;
+		}
+
+		HWND GetHandle() const { return static_cast<HWND>(window->GetNativeHandle().win32.hwnd); }
+		void Show() { window->Show(); }
+		void Wait() { Liminal::WaitEvents(); }
+		void Update() { platform->Update(); }
+
+		// 창을 닫았으면 false
+		bool HandleEvents()
+		{
+			Liminal::PollEvents();
+			Liminal::Event event;
+			while (Liminal::NextEvent(event))
+			{
+				if (event.type == Liminal::EventType::WindowClose)
+					return false;
+				platform->HandleEvent(event);
+			}
+			return true;
+		}
+
+		// 픽셀. 최소화됐으면 0
+		SIZE GetSize() const
+		{
+			const Liminal::Extent size = window->GetFramebufferSize();
+			return window->IsMinimized() ? SIZE{} : SIZE{ size.width, size.height };
+		}
+	};
+#else
 	LRESULT CALLBACK WindowProc(HWND _window, UINT _message, WPARAM _wParam, LPARAM _lParam)
 	{
 		if (auto* platform = reinterpret_cast<Reverie::Win32Platform*>(GetWindowLongPtrW(_window, GWLP_USERDATA)))
@@ -58,6 +119,50 @@ namespace
 		return CreateWindowExW(0, windowClass.lpszClassName, L"ReverieGUI Example", WS_OVERLAPPEDWINDOW,
 			CW_USEDEFAULT, CW_USEDEFAULT, 960, 600, nullptr, nullptr, windowClass.hInstance, nullptr);
 	}
+
+	struct AppWindow
+	{
+		HWND                                  window = nullptr;
+		std::optional<Reverie::Win32Platform> platform;
+
+		bool Create(Reverie::Context& _context)
+		{
+			window = CreateMainWindow();
+			if (window == nullptr)
+				return false;
+			platform.emplace(_context);
+			SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&*platform));
+			return true;
+		}
+
+		HWND GetHandle() const { return window; }
+		void Show() { ShowWindow(window, SW_SHOWDEFAULT); }
+		void Wait() { WaitMessage(); }
+		void Update() { platform->Update(window); }
+
+		// 창을 닫았으면 false
+		bool HandleEvents()
+		{
+			MSG message = {};
+			while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+			{
+				if (message.message == WM_QUIT)
+					return false;
+				TranslateMessage(&message);
+				DispatchMessageW(&message);
+			}
+			return true;
+		}
+
+		// 픽셀. 최소화됐으면 0
+		SIZE GetSize() const
+		{
+			RECT client = {};
+			GetClientRect(window, &client);
+			return { client.right, client.bottom };
+		}
+	};
+#endif
 
 	struct Graphics
 	{
@@ -261,15 +366,15 @@ namespace
 
 int main()
 {
-	const HWND window = CreateMainWindow();
+	Reverie::Context context;
+	AppWindow window;
 	Graphics graphics;
-	if (window == nullptr || !graphics.Create(window))
+	if (!window.Create(context) || !graphics.Create(window.GetHandle()))
 	{
 		std::printf("창이나 DX11 디바이스를 만들지 못했다\n");
 		return 1;
 	}
 
-	Reverie::Context context;
 	Reverie::DX11Renderer renderer;
 	if (!renderer.Initialize(graphics.device.Get(), graphics.context.Get()))
 	{
@@ -280,31 +385,19 @@ int main()
 	if (context.AddFont(ReadSystemFont(), 20.0f) == nullptr)
 		std::printf("맑은 고딕을 읽지 못해 글자 없이 실행한다\n");
 
-	Reverie::Win32Platform platform(context);
-	SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&platform));
-	ShowWindow(window, SW_SHOWDEFAULT);
+	window.Show();
 	DemoState demo;
 
 	auto previous = std::chrono::steady_clock::now();
-	while (true)
+	while (window.HandleEvents())
 	{
-		MSG message = {};
-		while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+		const SIZE size = window.GetSize();
+		if (size.cx <= 0 || size.cy <= 0)   // 최소화됨. 메시지가 올 때까지 쉰다
 		{
-			if (message.message == WM_QUIT)
-				return 0;
-			TranslateMessage(&message);
-			DispatchMessageW(&message);
-		}
-
-		RECT client = {};
-		GetClientRect(window, &client);
-		if (client.right <= 0 || client.bottom <= 0)   // 최소화됨. 메시지가 올 때까지 쉰다
-		{
-			WaitMessage();
+			window.Wait();
 			continue;
 		}
-		if (!graphics.Resize(static_cast<UINT>(client.right), static_cast<UINT>(client.bottom)))
+		if (!graphics.Resize(static_cast<UINT>(size.cx), static_cast<UINT>(size.cy)))
 		{
 			std::printf("스왑체인 크기를 바꾸지 못했다\n");
 			return 1;
@@ -314,10 +407,10 @@ int main()
 		const float deltaTime = std::chrono::duration<float>(now - previous).count();
 		previous = now;
 
-		context.BeginFrame(deltaTime, { static_cast<float>(client.right), static_cast<float>(client.bottom) });
+		context.BeginFrame(deltaTime, { static_cast<float>(size.cx), static_cast<float>(size.cy) });
 		DrawDemo(context, demo);
 		context.EndFrame();
-		platform.Update(window);
+		window.Update();
 
 		constexpr float Background[4] = { 0.09f, 0.10f, 0.13f, 1.0f };
 		graphics.context->ClearRenderTargetView(graphics.target.Get(), Background);
