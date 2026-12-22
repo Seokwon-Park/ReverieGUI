@@ -11,6 +11,7 @@
 #include "ReverieGUI/Font.h"
 #include "ReverieGUI/Input.h"
 #include "ReverieGUI/Layout.h"
+#include "ReverieGUI/Theme.h"
 #include "ReverieGUI/Types.h"
 #include "ReverieGUI/WidgetId.h"
 
@@ -60,6 +61,10 @@ namespace Reverie
 		void  SetDefaultFont(Font* _font) { defaultFont = _font; }
 		[[nodiscard]] Font* GetDefaultFont() const { return defaultFont; }
 
+		// 위젯의 색과 크기
+		[[nodiscard]] Theme&       GetTheme() { return theme; }
+		[[nodiscard]] const Theme& GetTheme() const { return theme; }
+
 		// 프레임. 반드시 BeginFrame -> EndFrame 순서로 짝을 맞춘다.
 		// _deltaTime은 초, _displaySize는 픽셀. 최소화된 창처럼 크기가 0이어도 된다.
 		void BeginFrame(float _deltaTime, Vec2 _displaySize);
@@ -106,10 +111,14 @@ namespace Reverie
 		// 레이아웃에 놓인 위젯용. 지난 프레임의 위치로 판정하므로 처음 나타난 프레임에는 반응하지 않는다.
 		[[nodiscard]] ButtonState ButtonBehavior(WidgetId _id);
 
+		// 누르고 있는 위젯이 뗄 때까지 값 하나를 기억하는 곳. 누르는 순간 0이 된다.
+		// GetActiveId()가 자기 ID일 때만 쓴다.
+		[[nodiscard]] double& GetActiveValue() { return activeValue; }
+
 		// 상태 조회
 		[[nodiscard]] const InputState& GetInput() const { return input; }
 		[[nodiscard]] WidgetId      GetHotId() const { return hotId; }         // 마우스 아래의 위젯
-		[[nodiscard]] WidgetId      GetActiveId() const { return activeId; }   // 누르고 있는 위젯
+		[[nodiscard]] WidgetId      GetActiveId() const { return activeId; }   // 누르고 있는 위젯. 뗀 프레임까지 유지된다
 		[[nodiscard]] bool          IsInFrame() const { return inFrame; }
 		[[nodiscard]] std::uint64_t GetFrameCount() const { return frameCount; }   // 지금까지 시작한 프레임 수
 		[[nodiscard]] float         GetDeltaTime() const { return deltaTime; }
@@ -133,9 +142,11 @@ namespace Reverie
 		WidgetId              nextHotId = InvalidWidgetId;   // 이번 프레임의 후보. 마지막 것이 이긴다
 		WidgetId              activeId = InvalidWidgetId;
 		bool                  activeSeen = false;            // active 위젯이 이번 프레임에도 불렸는지
+		double                activeValue = 0.0;
 
 		std::unique_ptr<FontAtlas> atlas;
 		Font*                      defaultFont = nullptr;   // atlas가 소유한다
+		Theme                      theme;
 
 		std::unique_ptr<LayoutTree>              layout;
 		bool                                     inLayout = false;

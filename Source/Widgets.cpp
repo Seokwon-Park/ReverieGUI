@@ -1,44 +1,106 @@
 #include "ReverieGUI/Widgets.h"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <cstddef>
 
 #include "ReverieGUI/Context.h"
+#include "ReverieGUI/Core.h"
 
 namespace Reverie
 {
 	namespace
 	{
-		// 스타일 시스템이 생기기 전까지 쓰는 고정 값
-		constexpr Color ButtonNormal = Color::FromBytes(70, 76, 96);
-		constexpr Color ButtonHovered = Color::FromBytes(92, 100, 128);
-		constexpr Color ButtonHeld = Color::FromBytes(112, 130, 240);
-		constexpr float ButtonRounding = 6.0f;
-		constexpr float ButtonPadding = 8.0f;
-		constexpr float ButtonPaddingY = 6.0f;
+		constexpr int   MaxDecimals = 9;       // float로 뜻이 있는 자릿수
+		constexpr float TrackHeight = 6.0f;
+		constexpr float HandleWidth = 6.0f;
+		constexpr float HandleHeight = 18.0f;
+		constexpr float HandleSlot = 12.0f;    // 손잡이가 차지하는 폭. 양옆 3픽셀은 홈과 떨어져 보이게 비운다
 
 		// 누른 채 밖으로 나가면 떼도 클릭이 아니므로 눌린 색을 풀어 알려 준다
-		Color GetButtonColor(const ButtonState& _state)
+		Color GetButtonColor(const Theme& _theme, const ButtonState& _state)
 		{
 			if (_state.held && _state.hovered)
-				return ButtonHeld;
-			return _state.held || _state.hovered ? ButtonHovered : ButtonNormal;
+				return _theme.controlHeld;
+			return _state.held || _state.hovered ? _theme.controlHovered : _theme.control;
 		}
 
-		void DrawLabel(DrawList& _draw, Font& _font, std::string_view _text, const Rect& _rect)
+		// 끄는 위젯은 밖으로 나가도 계속 움직이므로 눌린 색을 유지한다
+		Color GetFieldColor(const Theme& _theme, const ButtonState& _state)
+		{
+			if (_state.held)
+				return _theme.fieldHeld;
+			return _state.hovered ? _theme.fieldHovered : _theme.field;
+		}
+
+		// 글자가 있는 위젯은 모두 높이가 같다
+		float GetControlHeight(const Context& _context)
+		{
+			const Font* font = _context.GetDefaultFont();
+			return (font != nullptr ? font->GetHeight() : 0.0f) + _context.GetTheme().paddingY * 2.0f;
+		}
+
+		// 사용자가 바꾼 값을 보이는 자릿수와 범위에 맞춘다
+		float ToFieldValue(double _value, float _min, float _max, int _decimals)
+		{
+			const double scale = std::pow(10.0, _decimals);
+			return static_cast<float>(std::clamp(std::round(_value * scale) / scale, static_cast<double>(_min), static_cast<double>(_max)));
+		}
+
+		bool SetFieldValue(float& _value, double _next, float _min, float _max, int _decimals)
+		{
+			const float next = ToFieldValue(_next, _min, _max, _decimals);
+			const bool changed = next != _value;
+			_value = next;
+			return changed;
+		}
+
+		// 화면에 보일 숫자. 메모리를 잡지 않고, 로캘과 상관없이 소수점은 항상 '.'이다.
+		class NumberText
+		{
+		public:
+			NumberText(float _value, int _decimals)
+			{
+				const std::to_chars_result result = std::to_chars(buffer, buffer + sizeof(buffer), _value, std::chars_format::fixed, std::clamp(_decimals, 0, MaxDecimals));
+				text = { buffer, static_cast<std::size_t>(result.ptr - buffer) };
+				if (text.starts_with('-') && text.find_first_not_of("-0.") == std::string_view::npos)
+					text.remove_prefix(1);    // "-0.00"
+			}
+			NumberText(const NumberText&) = delete;
+			NumberText& operator=(const NumberText&) = delete;
+
+			[[nodiscard]] std::string_view Get() const { return text; }
+
+		private:
+			char             buffer[64];    // float의 최댓값은 39자리
+			std::string_view text;
+		};
+
+		void AddFieldLabel(Context& _context, std::string_view _label)
+		{
+			const std::string_view visible = GetVisiblePart(_label);
+			if (visible.empty())
+				return;
+			const BoxScope box(_context, { .width = Size::Fixed(_context.GetTheme().labelWidth), .style = { .clip = true } });
+			Text(_context, visible);
+		}
+
+		void DrawLabel(DrawList& _draw, Font& _font, const Theme& _theme, std::string_view _text, const Rect& _rect)
 		{
 			if (_text.empty())
 				return;
 
 			// 클립을 걸면 드로우 콜이 나뉘므로 글자가 넘칠 때만 건다
 			const Vec2 size = _font.MeasureText(_text);
-			const Rect inner = { _rect.x + ButtonPadding, _rect.y, std::max(0.0f, _rect.w - ButtonPadding * 2.0f), _rect.h };
+			const Rect inner = { _rect.x + _theme.paddingX, _rect.y, std::max(0.0f, _rect.w - _theme.paddingX * 2.0f), _rect.h };
 			const bool overflows = size.x > inner.w || size.y > inner.h;
 			const float x = inner.x + std::max(0.0f, (inner.w - size.x) * 0.5f);
 			const float y = inner.y + (inner.h - size.y) * 0.5f;
 
 			if (overflows)
 				_draw.PushClipRect(inner);
-			_draw.AddText(_font, { x, y }, DefaultTextColor, _text);
+			_draw.AddText(_font, { x, y }, _theme.text, _text);
 			if (overflows)
 				_draw.PopClipRect();
 		}
@@ -57,9 +119,19 @@ namespace Reverie
 		context.CloseBox();
 	}
 
+	void Text(Context& _context, std::string_view _text)
+	{
+		_context.AddTextBox(_text, _context.GetTheme().text);
+	}
+
 	void Text(Context& _context, std::string_view _text, Color _color)
 	{
 		_context.AddTextBox(_text, _color);
+	}
+
+	void TextWrapped(Context& _context, std::string_view _text)
+	{
+		_context.AddTextBox(_text, _context.GetTheme().text, true);
 	}
 
 	void TextWrapped(Context& _context, std::string_view _text, Color _color)
@@ -76,32 +148,165 @@ namespace Reverie
 
 	bool Button(Context& _context, std::string_view _label, Size _width)
 	{
+		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
 		const ButtonState state = _context.ButtonBehavior(id);
 
-		BoxDesc desc;
-		desc.width = _width;
-		desc.padding = Padding::Symmetric(ButtonPadding, ButtonPaddingY);
-		desc.alignX = Align::Center;
-		desc.alignY = Align::Center;
-		desc.style.background = GetButtonColor(state);
-		desc.style.rounding = ButtonRounding;
-		desc.style.clip = true;
-
-		const BoxScope box(_context, desc, id);
-		_context.AddTextBox(GetVisiblePart(_label), DefaultTextColor);
+		const BoxScope box(_context,
+		{
+			.width = _width,
+			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
+			.alignX = Align::Center,
+			.alignY = Align::Center,
+			.style = { .background = GetButtonColor(theme, state), .rounding = theme.rounding, .clip = true },
+		}, id);
+		Text(_context, GetVisiblePart(_label));
 		return state.clicked;
+	}
+
+	bool Checkbox(Context& _context, std::string_view _label, bool& _value)
+	{
+		const Theme& theme = _context.GetTheme();
+		const WidgetId id = _context.GetId(_label);
+		const ButtonState state = _context.ButtonBehavior(id);
+		if (state.clicked)
+			_value = !_value;
+
+		const BoxScope row(_context, { .height = Size::Fixed(GetControlHeight(_context)), .gap = theme.gap, .alignY = Align::Center }, id);
+		{
+			const Font* font = _context.GetDefaultFont();
+			const Size size = Size::Fixed(font != nullptr ? font->GetAscent() : 16.0f);
+			const BoxScope box(_context,
+			{
+				.width = size,
+				.height = size,
+				.padding = Padding::All(4),
+				.style = { .background = GetFieldColor(theme, state), .border = theme.border, .rounding = std::min(theme.rounding, 4.0f) },
+			});
+			if (_value)
+				const BoxScope mark(_context, { .width = Size::Grow(), .height = Size::Grow(), .style = { .background = theme.accent, .rounding = std::min(theme.rounding, 2.0f) } });
+		}
+		if (const std::string_view visible = GetVisiblePart(_label); !visible.empty())
+			Text(_context, visible);
+		return state.clicked;
+	}
+
+	bool Slider(Context& _context, std::string_view _label, float& _value, const SliderDesc& _desc)
+	{
+		RV_ASSERT(_desc.min <= _desc.max);
+		RV_ASSERT(_desc.decimals >= 0 && _desc.decimals <= MaxDecimals);
+
+		const Theme& theme = _context.GetTheme();
+		const InputState& input = _context.GetInput();
+		const WidgetId id = _context.GetId(_label);
+		const ButtonState state = _context.ButtonBehavior(id);
+		bool changed = false;
+
+		const double range = static_cast<double>(_desc.max) - _desc.min;
+		const auto getRatio = [&] { return range > 0.0 ? static_cast<float>(std::clamp((_value - _desc.min) / range, 0.0, 1.0)) : 0.0f; };
+
+		// held가 아니라 active로 본다. 움직임과 뗌이 한 프레임에 오면 held는 이미 false다.
+		if (const auto last = _context.GetLayoutRect(id); last && _context.GetActiveId() == id)
+		{
+			const float travel = last->rect.w - HandleSlot;
+			const float mouse = input.mousePosition.x - last->rect.x - HandleSlot * 0.5f;    // 손잡이 가운데 기준
+			double& grabOffset = _context.GetActiveValue();
+
+			bool moves = input.mouseDelta.x != 0.0f;
+			if (input.IsPressed(MouseButton::Left))
+			{
+				// 손잡이의 가장자리를 잡아도 손잡이가 튀지 않도록 잡은 위치를 기억한다
+				const float offset = mouse - getRatio() * travel;
+				if (std::abs(offset) <= HandleSlot * 0.5f)
+					grabOffset = offset;
+				else
+					moves = true;
+			}
+			if (moves && travel > 0.0f)
+			{
+				const double ratio = std::clamp((mouse - grabOffset) / travel, 0.0, 1.0);
+				changed = SetFieldValue(_value, _desc.min + ratio * range, _desc.min, _desc.max, _desc.decimals);
+			}
+		}
+
+		const Size height = Size::Fixed(GetControlHeight(_context));
+		const BoxScope row(_context, { .width = _desc.width, .height = height, .gap = theme.gap, .alignY = Align::Center });
+		AddFieldLabel(_context, _label);
+		{
+			// 손잡이 양쪽의 홈이 비율대로 늘어나 손잡이를 제자리로 민다
+			const float ratio = getRatio();
+			const BoxScope track(_context, { .width = Size::Grow(), .height = height, .alignY = Align::Center }, id);
+			const auto addGroove = [&](float _weight, Color _color)
+			{
+				if (_weight > 0.0f)
+					const BoxScope groove(_context, { .width = Size::Grow(_weight), .height = Size::Fixed(TrackHeight), .style = { .background = _color, .rounding = TrackHeight * 0.5f } });
+			};
+			addGroove(ratio, theme.accent);
+			{
+				const BoxScope slot(_context, { .width = Size::Fixed(HandleSlot), .alignX = Align::Center });
+				const Color color = state.held || state.hovered ? theme.text : theme.accent;
+				const BoxScope handle(_context, { .width = Size::Fixed(HandleWidth), .height = Size::Fixed(HandleHeight), .style = { .background = color, .rounding = HandleWidth * 0.5f } });
+			}
+			addGroove(1.0f - ratio, GetFieldColor(theme, state));
+		}
+		if (Font* font = _context.GetDefaultFont())
+		{
+			// 숫자의 길이가 바뀌어도 홈의 폭이 흔들리지 않도록 가장 긴 값의 자리를 잡아 둔다
+			const float width = std::max(font->MeasureText(NumberText(_desc.min, _desc.decimals).Get()).x, font->MeasureText(NumberText(_desc.max, _desc.decimals).Get()).x);
+			const BoxScope number(_context, { .width = Size::Fit(width), .alignX = Align::End });
+			Text(_context, NumberText(_value, _desc.decimals).Get());
+		}
+		return changed;
+	}
+
+	bool DragFloat(Context& _context, std::string_view _label, float& _value, const DragFloatDesc& _desc)
+	{
+		RV_ASSERT(_desc.min <= _desc.max);
+		RV_ASSERT(_desc.decimals >= 0 && _desc.decimals <= MaxDecimals);
+
+		const Theme& theme = _context.GetTheme();
+		const InputState& input = _context.GetInput();
+		const WidgetId id = _context.GetId(_label);
+		const ButtonState state = _context.ButtonBehavior(id);
+		bool changed = false;
+
+		if (_context.GetActiveId() == id)
+		{
+			// float에 바로 더하면 큰 값이나 반올림 때문에 작은 움직임이 사라진다. 그래서 double에 따로 모은다.
+			double& exact = _context.GetActiveValue();
+			if (input.IsPressed(MouseButton::Left) || _value != ToFieldValue(exact, _desc.min, _desc.max, _desc.decimals))
+				exact = std::isnan(_value) ? 0.0 : _value;    // 처음 눌렀거나 끄는 동안 앱이 값을 바꿨다
+			if (input.mouseDelta.x != 0.0f)
+			{
+				// 끝에서 더 끌고 간 만큼 되돌아와야 하는 일이 없도록 모으는 값도 자른다
+				exact = std::clamp(exact + static_cast<double>(input.mouseDelta.x) * _desc.speed, static_cast<double>(_desc.min), static_cast<double>(_desc.max));
+				changed = SetFieldValue(_value, exact, _desc.min, _desc.max, _desc.decimals);
+			}
+		}
+
+		const BoxScope row(_context, { .width = _desc.width, .gap = theme.gap, .alignY = Align::Center });
+		AddFieldLabel(_context, _label);
+		const BoxScope field(_context,
+		{
+			.width = Size::Grow(),
+			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
+			.alignX = Align::Center,
+			.style = { .background = GetFieldColor(theme, state), .border = theme.border, .rounding = theme.rounding, .clip = true },
+		}, id);
+		Text(_context, NumberText(_value, _desc.decimals).Get());
+		return changed;
 	}
 
 	// ---------------------------------------------------------------- 위치를 직접 정하는 것
 
 	bool Button(Context& _context, std::string_view _label, const Rect& _rect)
 	{
+		const Theme& theme = _context.GetTheme();
 		const ButtonState state = _context.ButtonBehavior(_context.GetId(_label), _rect);
 
-		_context.GetDrawList().AddRectFilled(_rect, GetButtonColor(state), ButtonRounding);
+		_context.GetDrawList().AddRectFilled(_rect, GetButtonColor(theme, state), theme.rounding);
 		if (Font* font = _context.GetDefaultFont())
-			DrawLabel(_context.GetDrawList(), *font, GetVisiblePart(_label), _rect);
+			DrawLabel(_context.GetDrawList(), *font, theme, GetVisiblePart(_label), _rect);
 		return state.clicked;
 	}
 }

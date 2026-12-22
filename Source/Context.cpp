@@ -49,6 +49,7 @@ namespace Reverie
 	{
 		input.mousePressed.fill(false);
 		input.mouseReleased.fill(false);
+		input.mouseDelta = {};
 
 		bool moved = false;
 		bool buttonChanged = false;
@@ -63,6 +64,11 @@ namespace Reverie
 					continue;
 				if (buttonChanged)
 					break;
+				if (input.mouseInside)
+				{
+					input.mouseDelta.x += position->position.x - input.mousePosition.x;
+					input.mouseDelta.y += position->position.y - input.mousePosition.y;
+				}
 				input.mousePosition = position->position;
 				input.mouseInside = true;
 				moved = true;
@@ -186,7 +192,10 @@ namespace Reverie
 		// 이번 프레임에 위에 다른 위젯이 겹쳐 있는지는 아직 모른다. 그래서 지난 프레임의 결과로 판정한다.
 		const bool hovered = mouseOver && available && hotId == _id;
 		if (hovered && pressed)
+		{
 			activeId = _id;
+			activeValue = 0.0;
+		}
 
 		ButtonState state;
 		state.hovered = hovered;

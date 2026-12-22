@@ -33,6 +33,7 @@ namespace Reverie
 	struct InputState
 	{
 		Vec2 mousePosition;
+		Vec2 mouseDelta;            // 이번 프레임에 움직인 거리. 창에 막 들어온 프레임은 0
 		bool mouseInside = false;   // false면 마우스가 창 밖에 있고 mousePosition은 뜻이 없다
 
 		std::array<bool, MouseButtonCount> mouseDown = {};       // 눌려 있는 중

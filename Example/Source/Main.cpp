@@ -126,53 +126,82 @@ namespace
 
 	struct DemoState
 	{
-		bool lampOn = false;
-		int  count = 0;
+		bool  lampOn = false;
+		bool  lightTheme = false;
+		int   count = 0;
+		float brightness = 80.0f;
+		float rounding = 6.0f;
+		float position[3] = {};
 	};
+
+	Reverie::Color Mix(Reverie::Color _from, Reverie::Color _to, float _ratio)
+	{
+		const auto mix = [&](int _a, int _b) { return static_cast<std::uint8_t>(_a + (_b - _a) * _ratio); };
+		return Reverie::Color::FromBytes(mix(_from.R(), _to.R()), mix(_from.G(), _to.G()), mix(_from.B(), _to.B()));
+	}
 
 	void DrawDemo(Reverie::Context& _context, DemoState& _state)
 	{
 		using namespace Reverie;
 
-		constexpr Color Background = Color::FromBytes(38, 41, 52);
-		constexpr Color Border = Color::FromBytes(70, 76, 96);
-		constexpr Color LampOn = Color::FromBytes(240, 190, 90);
+		constexpr Color LampOn = Color::FromBytes(255, 200, 90);
 		constexpr Color Bar = Color::FromBytes(90, 200, 130);
-		constexpr Color Dim = Color::FromBytes(160, 167, 184);
 		constexpr int   MaxCount = 10;
 
-		// 좌표를 적는 곳은 여기뿐이다. 창 크기를 바꾸면 안쪽이 따라 바뀐다.
-		const Vec2 display = _context.GetDisplaySize();
-		const Rect area = { 40, 40, std::clamp(display.x - 80.0f, 0.0f, 480.0f), std::max(0.0f, display.y - 80.0f) };
-		_context.BeginLayout("Demo", area, { .direction = Direction::Column });
+		Theme& theme = _context.GetTheme();
+		theme = _state.lightTheme ? Theme::Light() : Theme::Dark();
+		theme.rounding = _state.rounding;
+
+		_context.BeginLayout("Demo", _context.GetDisplayRect(), { .padding = Padding::All(40), .style = { .background = theme.background } });
 		{
 			const BoxScope panel(_context,
 			{
-				.width = Size::Grow(),
+				.width = Size::Grow(1, 0, 480),
 				.direction = Direction::Column,
 				.padding = Padding::All(24),
-				.gap = 16,
-				.style = { .background = Background, .border = Border, .borderThickness = 2, .rounding = 12 },
+				.gap = 12,
+				.style = { .background = theme.panel, .border = theme.border, .borderThickness = 2, .rounding = 12 },
 			});
 
 			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 12, .alignY = Align::Center });
-				Text(_context, "막대 " + std::to_string(_state.count) + "개 / 최대 " + std::to_string(MaxCount) + "개");
+				Checkbox(_context, "밝은 테마", _state.lightTheme);
 				Spacer(_context);
 				{
 					const BoxScope lamp(_context,
 					{
 						.width = Size::Fixed(28),
 						.height = Size::Fixed(28),
-						.style = { .background = _state.lampOn ? LampOn : Transparent, .border = Border, .borderThickness = 2, .rounding = 14 },
+						.style =
+						{
+							.background = _state.lampOn ? Mix(theme.panel, LampOn, _state.brightness / 100.0f) : Transparent,
+							.border = theme.border,
+							.borderThickness = 2,
+							.rounding = 14,
+						},
 					});
 				}
 				// ### 뒤가 ID라서 보이는 글자가 바뀌어도 같은 버튼이다
 				if (Button(_context, _state.lampOn ? "램프 끄기###Lamp" : "램프 켜기###Lamp"))
 					_state.lampOn = !_state.lampOn;
 			}
+
+			Slider(_context, "램프 밝기", _state.brightness, { .max = 100, .decimals = 0 });
+			Slider(_context, "모서리", _state.rounding, { .max = 16, .decimals = 1 });
+
 			{
-				// 글자 길이와 상관없이 폭이 같은 버튼 세 개
+				// 같은 크기를 바라는 칸 세 개. 숫자의 길이가 달라도 폭이 같다.
+				const BoxScope row(_context, { .width = Size::Grow(), .gap = theme.gap, .alignY = Align::Center });
+				{
+					const BoxScope label(_context, { .width = Size::Fixed(theme.labelWidth) });
+					Text(_context, "위치");
+				}
+				DragFloat(_context, "##X", _state.position[0]);
+				DragFloat(_context, "##Y", _state.position[1]);
+				DragFloat(_context, "##Z", _state.position[2]);
+			}
+
+			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 8 });
 				if (Button(_context, "추가", Size::Grow()))
 					_state.count = std::min(_state.count + 1, MaxCount);
@@ -182,11 +211,11 @@ namespace
 					_state.count = 0;
 			}
 			{
-				const BoxScope bars(_context, { .width = Size::Grow(), .height = Size::Fixed(32), .gap = 6 });
+				const BoxScope bars(_context, { .width = Size::Grow(), .height = Size::Fixed(24), .gap = 6 });
 				for (int i = 0; i < _state.count; ++i)
 					const BoxScope bar(_context, { .width = Size::Grow(1, 0, 24), .height = Size::Grow(), .style = { .background = Bar, .rounding = 3 } });
 			}
-			TextWrapped(_context, "창 폭을 바꾸면 버튼 세 개는 같은 폭으로 늘고 줄고, 이 설명은 폭에 맞춰 줄이 바뀝니다.", Dim);
+			TextWrapped(_context, "위치 칸은 누른 채 좌우로 끌면 바뀝니다. 창 폭을 바꾸면 칸 세 개는 같은 폭으로 늘고 줄어듭니다.", theme.textDim);
 		}
 		_context.EndLayout();
 	}
