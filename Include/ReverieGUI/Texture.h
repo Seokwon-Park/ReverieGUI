@@ -13,14 +13,23 @@ namespace Reverie
 
 	[[nodiscard]] constexpr bool IsLibraryTexture(TextureId _id) { return (_id & LibraryTextureBit) != 0; }
 
-	// Core -> 백엔드: 이 픽셀로 텍스처를 만들어 id로 찾을 수 있게 해 달라.
+	enum class TextureRequestKind : std::uint8_t
+	{
+		Create,   // 텍스처를 만들고 전체를 채운다
+		Update    // 이미 만든 텍스처의 일부를 바꾼다
+	};
+
+	// Core -> 백엔드: 이 픽셀로 텍스처를 만들거나 고쳐서 id로 찾을 수 있게 해 달라.
 	// pixels는 다음 BeginFrame 전까지만 유효하다.
 	struct TextureRequest
 	{
+		TextureRequestKind  kind = TextureRequestKind::Create;
 		TextureId           id = InvalidTexture;
-		std::uint32_t       width = 0;
+		std::uint32_t       x = 0;              // 바꿀 영역의 왼쪽 위. Create면 0
+		std::uint32_t       y = 0;
+		std::uint32_t       width = 0;          // 영역의 크기. Create면 텍스처의 크기
 		std::uint32_t       height = 0;
 		std::uint32_t       rowPitch = 0;       // 한 줄의 바이트 수
-		const std::uint8_t* pixels = nullptr;   // R8G8B8A8
+		const std::uint8_t* pixels = nullptr;   // R8G8B8A8. 영역의 왼쪽 위 픽셀
 	};
 }

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "ReverieGUI/Texture.h"
@@ -9,6 +10,8 @@
 
 namespace Reverie
 {
+	class Font;
+
 	// ---------------------------------------------------------------- 그리기 데이터
 
 	// 백엔드의 정점 입력과 배치가 같다: float2 위치, float2 uv, R8G8B8A8_UNORM 색
@@ -57,6 +60,10 @@ namespace Reverie
 		void AddRectFilled(const Rect& _rect, Color _color, float _rounding = 0.0f);
 		void AddRect(const Rect& _rect, Color _color, float _rounding = 0.0f, float _thickness = 1.0f);
 		void AddImage(TextureId _texture, const Rect& _rect, const Rect& _uv = { 0.0f, 0.0f, 1.0f, 1.0f }, Color _tint = White);
+
+		// UTF-8 텍스트. _topLeft는 첫 줄의 왼쪽 위이고 '\n'으로 줄을 바꾼다.
+		// 크기는 Font::MeasureText와 같다.
+		void AddText(Font& _font, Vec2 _topLeft, Color _color, std::string_view _text);
 
 		// 결과
 		[[nodiscard]] std::span<const Vertex>      GetVertices() const { return vertices; }

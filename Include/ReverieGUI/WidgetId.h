@@ -41,4 +41,10 @@ namespace Reverie
 		const std::size_t marker = _label.find("###");
 		return marker == std::string_view::npos ? _label : _label.substr(marker);
 	}
+
+	// 라벨에서 화면에 보이는 부분. 처음 나오는 ## 앞까지다.
+	[[nodiscard]] constexpr std::string_view GetVisiblePart(std::string_view _label)
+	{
+		return _label.substr(0, _label.find("##"));
+	}
 }

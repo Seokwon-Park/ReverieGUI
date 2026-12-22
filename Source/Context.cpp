@@ -4,20 +4,14 @@
 #include <cstddef>
 #include <variant>
 
+#include "FontAtlas.h"
 #include "ReverieGUI/Core.h"
 
 namespace Reverie
 {
-	namespace
+	Context::Context()
+		: atlas(std::make_unique<FontAtlas>())
 	{
-		// 단색 도형용 흰 텍스처. 폰트 아틀라스가 생기면 그 안의 흰 픽셀로 바꾼다.
-		constexpr TextureId     WhiteTexture = LibraryTextureBit | 1;
-		constexpr std::uint32_t WhiteSize = 2;
-		constexpr std::uint8_t  WhitePixels[WhiteSize * WhiteSize * 4] =
-		{
-			255, 255, 255, 255,   255, 255, 255, 255,
-			255, 255, 255, 255,   255, 255, 255, 255,
-		};
 	}
 
 	Context::~Context()
@@ -100,6 +94,16 @@ namespace Reverie
 		inputQueue.erase(inputQueue.begin(), inputQueue.begin() + static_cast<std::ptrdiff_t>(consumed));
 	}
 
+	// ---------------------------------------------------------------- 글꼴
+
+	Font* Context::AddFont(std::span<const std::uint8_t> _file, float _pixelSize)
+	{
+		Font* font = atlas->AddFont(_file, _pixelSize);
+		if (defaultFont == nullptr)
+			defaultFont = font;
+		return font;
+	}
+
 	// ---------------------------------------------------------------- 프레임
 
 	void Context::BeginFrame(float _deltaTime, Vec2 _displaySize)
@@ -117,7 +121,7 @@ namespace Reverie
 		nextHotId = InvalidWidgetId;
 		activeSeen = false;
 
-		drawList.Reset({ WhiteTexture, { 0.5f, 0.5f } }, GetDisplayRect());
+		drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
 		drawData.lists.clear();   // 지난 프레임의 결과는 여기서 무효가 된다
 		drawData.textureRequests.clear();
 	}
@@ -143,11 +147,8 @@ namespace Reverie
 		if (!drawList.IsEmpty())
 			drawData.lists.push_back(&drawList);
 
-		if (!whiteTextureRequested)
-		{
-			drawData.textureRequests.push_back({ WhiteTexture, WhiteSize, WhiteSize, WhiteSize * 4, WhitePixels });
-			whiteTextureRequested = true;
-		}
+		// 이번 프레임에 처음 쓴 글자가 여기서 함께 나간다
+		atlas->CollectRequests(drawData.textureRequests);
 	}
 
 	// ---------------------------------------------------------------- 위젯

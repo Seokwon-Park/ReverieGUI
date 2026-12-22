@@ -9,6 +9,7 @@
 
 #include "ReverieDX11.h"
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestFont.h"
 #include "TestFramework.h"
 
 using namespace Reverie;
@@ -193,6 +194,35 @@ TEST(DX11, AppTextureIsDrawnUpright)
 	CHECK(target.At(61, 2) == Green);
 	CHECK(target.At(2, 61) == Orange);
 	CHECK(target.At(61, 61) == White);
+}
+
+TEST(DX11, TextCoversExactPixels)
+{
+	Target target;
+	DX11Renderer renderer;
+	Context context;
+	REQUIRE(target.Create());
+	REQUIRE(renderer.Initialize(target.device.Get(), target.context.Get()));
+	Font* font = context.AddFont(Test::BuildTestFont(), Test::TestFontSize);
+	REQUIRE(font != nullptr);
+
+	const auto countWrong = [&](auto _isInside)
+	{
+		int wrong = 0;
+		for (int y = 0; y < static_cast<int>(Size); ++y)
+			for (int x = 0; x < static_cast<int>(Size); ++x)
+				wrong += !(target.At(x, y) == (_isInside(x, y) ? Orange : Black));
+		return wrong;
+	};
+	const auto inA = [](int _x, int _y) { return _x >= 11 && _x < 19 && _y >= 22 && _y < 32; };
+	const auto inB = [](int _x, int _y) { return _x >= 20 && _x < 28 && _y >= 28 && _y < 32; };
+
+	REQUIRE(DrawFrame(target, renderer, context, [&](DrawList& _list) { _list.AddText(*font, { 10, 20 }, Orange, "A"); }));
+	CHECK(countWrong(inA) == 0);
+
+	// 이미 만든 텍스처에 B만 더해진다. A는 그대로 남아 있어야 한다.
+	REQUIRE(DrawFrame(target, renderer, context, [&](DrawList& _list) { _list.AddText(*font, { 10, 20 }, Orange, "AB"); }));
+	CHECK(countWrong([&](int _x, int _y) { return inA(_x, _y) || inB(_x, _y); }) == 0);
 }
 
 TEST(DX11, BuffersGrowAcrossFrames)

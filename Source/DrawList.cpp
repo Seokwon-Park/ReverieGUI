@@ -5,6 +5,8 @@
 #include <numbers>
 
 #include "ReverieGUI/Core.h"
+#include "ReverieGUI/Font.h"
+#include "ReverieGUI/Utf8.h"
 
 namespace Reverie
 {
@@ -137,6 +139,49 @@ namespace Reverie
 			return;
 
 		AddQuad(_texture, _rect, _uv, _tint);
+	}
+
+	void DrawList::AddText(Font& _font, Vec2 _topLeft, Color _color, std::string_view _text)
+	{
+		if (_color.A() == 0)
+			return;
+
+		// 작은 글자는 픽셀에 정확히 맞아야 번지지 않는다
+		const Rect clip = clipStack.back();
+		const float left = std::round(_topLeft.x);
+		float top = std::round(_topLeft.y);
+		float pen = left;
+
+		for (std::size_t offset = 0; offset < _text.size();)
+		{
+			// 보이지 않는 줄은 글자를 굽지도 않고 건너뛴다. 긴 목록을 스크롤할 때 효과가 크다.
+			if (top >= clip.Bottom())
+				return;
+			if (top + _font.GetHeight() <= clip.y)
+			{
+				const std::size_t lineEnd = _text.find('\n', offset);
+				if (lineEnd == std::string_view::npos)
+					return;
+				offset = lineEnd;
+			}
+
+			const char32_t codepoint = DecodeUtf8(_text, offset);
+			if (codepoint == U'\n')
+			{
+				pen = left;
+				top += _font.GetLineSpacing();
+				continue;
+			}
+
+			const Glyph& glyph = _font.GetGlyph(codepoint);
+			if (glyph.texture != InvalidTexture)
+			{
+				const Rect rect = { std::round(pen) + glyph.box.x, top + _font.GetAscent() + glyph.box.y, glyph.box.w, glyph.box.h };
+				if (!IsClipped(rect))
+					AddQuad(glyph.texture, rect, glyph.uv, _color);
+			}
+			pen += glyph.advance;
+		}
 	}
 
 	void DrawList::AddIndices(TextureId _texture, std::initializer_list<Index> _indices)

@@ -107,6 +107,7 @@ float4 PSMain(PixelInput input) : SV_Target
 
 		bool CreatePipeline();
 		void CreateTexture(const TextureRequest& _request);
+		void UpdateTexture(const TextureRequest& _request);
 		bool EnsureBuffer(ComPtr<ID3D11Buffer>& _buffer, std::uint32_t& _capacity, std::uint32_t _count, std::uint32_t _stride, UINT _bindFlags);
 		bool UploadGeometry(const DrawData& _drawData);
 		void BindPipeline(Vec2 _displaySize);
@@ -232,6 +233,18 @@ float4 PSMain(PixelInput input) : SV_Target
 			libraryTextures[_request.id] = std::move(view);
 	}
 
+	void DX11Renderer::Impl::UpdateTexture(const TextureRequest& _request)
+	{
+		ID3D11ShaderResourceView* view = FindTexture(_request.id);
+		if (view == nullptr)
+			return;
+
+		ComPtr<ID3D11Resource> texture;
+		view->GetResource(&texture);
+		const D3D11_BOX box = { _request.x, _request.y, 0, _request.x + _request.width, _request.y + _request.height, 1 };
+		context->UpdateSubresource(texture.Get(), 0, &box, _request.pixels, _request.rowPitch, 0);
+	}
+
 	ID3D11ShaderResourceView* DX11Renderer::Impl::FindTexture(TextureId _id) const
 	{
 		if (!IsLibraryTexture(_id))
@@ -336,7 +349,12 @@ float4 PSMain(PixelInput input) : SV_Target
 			return;
 
 		for (const TextureRequest& request : _drawData.textureRequests)
-			impl->CreateTexture(request);
+		{
+			if (request.kind == TextureRequestKind::Create)
+				impl->CreateTexture(request);
+			else
+				impl->UpdateTexture(request);
+		}
 
 		if (_drawData.lists.empty() || _drawData.displaySize.x <= 0.0f || _drawData.displaySize.y <= 0.0f)
 			return;

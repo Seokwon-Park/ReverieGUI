@@ -1,9 +1,12 @@
 #pragma once
 #include <cstdint>
+#include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
 #include "ReverieGUI/DrawList.h"
+#include "ReverieGUI/Font.h"
 #include "ReverieGUI/Input.h"
 #include "ReverieGUI/Types.h"
 #include "ReverieGUI/WidgetId.h"
@@ -31,7 +34,7 @@ namespace Reverie
 	class Context
 	{
 	public:
-		Context() = default;
+		Context();
 		~Context();
 
 		// 위젯과 백엔드가 주소로 참조하므로 복사와 이동을 막는다
@@ -44,6 +47,13 @@ namespace Reverie
 		void AddMouseLeave();                                    // 마우스가 창 밖으로 나갔다
 		void AddMouseButton(MouseButton _button, bool _down);
 		void AddMouseCancel();                                   // 포커스를 잃는 등으로 뗌을 받을 수 없다. 클릭으로 치지 않는다
+
+		// 글꼴. 메모리에 읽어 둔 .ttf/.otf 파일을 받아 복사한다. 읽을 수 없으면 nullptr.
+		// 처음 추가한 것이 위젯이 쓰는 기본 글꼴이 된다. 하나도 없으면 위젯은 글자 없이 그린다.
+		// 파일 내용을 끝까지 검사하지는 않으므로 믿을 수 있는 글꼴만 쓴다.
+		Font* AddFont(std::span<const std::uint8_t> _file, float _pixelSize);
+		void  SetDefaultFont(Font* _font) { defaultFont = _font; }
+		[[nodiscard]] Font* GetDefaultFont() const { return defaultFont; }
 
 		// 프레임. 반드시 BeginFrame -> EndFrame 순서로 짝을 맞춘다.
 		// _deltaTime은 초, _displaySize는 픽셀. 최소화된 창처럼 크기가 0이어도 된다.
@@ -93,8 +103,10 @@ namespace Reverie
 		WidgetId              activeId = InvalidWidgetId;
 		bool                  activeSeen = false;            // active 위젯이 이번 프레임에도 불렸는지
 
+		std::unique_ptr<FontAtlas> atlas;
+		Font*                      defaultFont = nullptr;   // atlas가 소유한다
+
 		DrawList drawList;
 		DrawData drawData;
-		bool     whiteTextureRequested = false;
 	};
 }

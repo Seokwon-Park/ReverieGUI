@@ -4,6 +4,8 @@
 #include "ReverieGUI/Core.h"
 #include "ReverieGUI/Types.h"
 #include "ReverieGUI/Texture.h"
+#include "ReverieGUI/Utf8.h"
+#include "ReverieGUI/Font.h"
 #include "ReverieGUI/DrawList.h"
 #include "ReverieGUI/Input.h"
 #include "ReverieGUI/WidgetId.h"
