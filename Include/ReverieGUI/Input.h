@@ -42,12 +42,13 @@ namespace Reverie
 	struct MouseLeaveEvent {};
 	struct MouseButtonEvent { MouseButton button; bool down; KeyModifiers modifiers; };
 	struct MouseCancelEvent {};
+	struct MouseWheelEvent { float steps; };
 	struct KeyEvent { Key key; KeyModifiers modifiers; };
 	struct CharacterEvent { char32_t codepoint; };
 	struct CompositionEvent { std::string text; std::size_t cursor; };
 	struct WindowFocusEvent { bool focused; };
 
-	using InputEvent = std::variant<MousePositionEvent, MouseLeaveEvent, MouseButtonEvent, MouseCancelEvent,
+	using InputEvent = std::variant<MousePositionEvent, MouseLeaveEvent, MouseButtonEvent, MouseCancelEvent, MouseWheelEvent,
 		KeyEvent, CharacterEvent, CompositionEvent, WindowFocusEvent>;
 
 	// 키와 글자는 섞인 순서가 중요하므로 따로 모으지 않는다. "ab" 왼쪽 "c"는 "acb"다.
@@ -60,6 +61,7 @@ namespace Reverie
 		Vec2 mousePosition;
 		Vec2 mouseDelta;            // 이번 프레임에 움직인 거리. 창에 막 들어온 프레임은 0
 		Vec2 dragDelta;             // 왼쪽 버튼으로 이번 프레임에 끈 거리. 손떨림과 구별하려고 3픽셀을 넘을 때부터 한꺼번에 센다
+		float mouseWheel = 0.0f;    // 이번 프레임에 굴린 휠. 위로 굴리면 양수다. 쓴 위젯이 0으로 만든다
 		bool mouseInside = false;   // false면 마우스가 창 밖에 있고 mousePosition은 뜻이 없다
 
 		std::array<bool, MouseButtonCount> mouseDown = {};       // 눌려 있는 중

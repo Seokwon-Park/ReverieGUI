@@ -34,6 +34,43 @@ namespace Reverie
 		Context& context;
 	};
 
+	struct ScrollDesc
+	{
+		Size     width = Size::Grow();
+		Size     height = Size::Grow();    // 내용만큼 커지다가 멈추게 하려면 Size::Fit(0, 300)
+		Padding  padding;                  // 내용과 함께 움직인다
+		float    gap = 0.0f;
+		BoxStyle style;
+		bool     stickToEnd = false;       // 끝을 보고 있으면 내용이 늘어도 계속 끝을 보인다. 로그용
+	};
+
+	// BoxScope처럼 쓰는 세로 상자. 내용이 넘치면 휠과 스크롤바로 움직인다.
+	// 겹쳐 있으면 마우스 아래의 가장 안쪽 것이 휠을 받는다. Tab으로 옮긴 포커스는 보이는 곳까지 따라간다.
+	// _name은 ID 범위도 되므로 서로 다른 영역에서는 같은 라벨을 써도 된다.
+	//   {
+	//       ScrollScope list(context, "Entities", { .gap = 2 });
+	//       for (...) Text(context, ...);
+	//   }
+	class ScrollScope
+	{
+	public:
+		ScrollScope(Context& _context, std::string_view _name, const ScrollDesc& _desc = {});
+		~ScrollScope();
+		ScrollScope(const ScrollScope&) = delete;
+		ScrollScope& operator=(const ScrollScope&) = delete;
+
+	private:
+		void ApplyInput(float& _offset, const LayoutRect& _last, float _maxOffset);
+		void AddScrollbar(float _ratio, float _handleLength);
+
+		Context&    context;
+		WidgetId    id;
+		WidgetId    barId;
+		std::size_t focusBegin;    // 안쪽 위젯이 Tab 순서에서 시작하는 곳
+		bool        stickToEnd;
+		float       barInset;      // 스크롤바가 둥근 모서리에 걸치지 않게 위아래로 띄우는 거리
+	};
+
 	// 색을 주지 않으면 Theme::text
 	void Text(Context& _context, std::string_view _text);
 	void Text(Context& _context, std::string_view _text, Color _color);

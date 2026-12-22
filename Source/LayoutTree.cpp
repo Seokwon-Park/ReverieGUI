@@ -176,6 +176,13 @@ namespace Reverie
 		drawings.push_back(std::move(_draw));
 	}
 
+	void LayoutTree::SetScroll(float _offset)
+	{
+		Node& node = nodes[openStack.back()];
+		node.scrolls = true;
+		node.scroll = _offset;
+	}
+
 	// ---------------------------------------------------------------- 계산
 
 	// 글자가 몇 줄이 되는지는 폭이 정해져야 알 수 있어서 가로를 끝낸 뒤 세로를 계산한다
@@ -328,24 +335,33 @@ namespace Reverie
 			const float top = SnapToPixel(node.position[Y]);
 			node.result.rect = { left, top, SnapToPixel(node.position[X] + node.size[X]) - left, SnapToPixel(node.position[Y] + node.size[Y]) - top };
 			node.bounds = node.result.rect;
-			if (node.childCount == 0)
-				continue;
 
 			const int main = MainAxis(node.desc);
 			const int cross = 1 - main;
 			const float innerMain = node.size[main] - PaddingSum(node.desc, main);
 			const float innerCross = node.size[cross] - PaddingSum(node.desc, cross);
 
-			float used = node.desc.gap * static_cast<float>(node.childCount - 1);
+			float used = node.desc.gap * static_cast<float>(std::max(0, node.childCount - 1));
+			float widest = 0.0f;
 			for (int child = node.firstChild; child >= 0; child = nodes[child].next)
+			{
 				used += nodes[child].size[main];
+				widest = std::max(widest, nodes[child].size[cross]);
+			}
+			const float contentMain = used + PaddingSum(node.desc, main);
+			const float contentCross = widest + PaddingSum(node.desc, cross);
+			node.result.content = main == X ? Vec2{ contentMain, contentCross } : Vec2{ contentCross, contentMain };
 
-			float cursor = node.position[main] + PaddingStart(node.desc, main) + AlignOffset(AlignOf(node.desc, main), innerMain - used);
+			// 내용이 줄어든 바로 그 프레임에 자른다. 정수로 밀어야 글자가 번지지 않는다.
+			node.scroll = std::clamp(node.scroll, 0.0f, std::max(0.0f, node.result.content.y - node.result.rect.h));
+			const float scroll[2] = { 0.0f, SnapToPixel(node.scroll) };
+
+			float cursor = node.position[main] + PaddingStart(node.desc, main) + AlignOffset(AlignOf(node.desc, main), innerMain - used) - scroll[main];
 			for (int child = node.firstChild; child >= 0; child = nodes[child].next)
 			{
 				nodes[child].position[main] = cursor;
 				nodes[child].position[cross] = node.position[cross] + PaddingStart(node.desc, cross)
-					+ AlignOffset(AlignOf(node.desc, cross), innerCross - nodes[child].size[cross]);
+					+ AlignOffset(AlignOf(node.desc, cross), innerCross - nodes[child].size[cross]) - scroll[cross];
 				cursor += nodes[child].size[main] + node.desc.gap;
 			}
 		}
@@ -368,7 +384,11 @@ namespace Reverie
 
 	void LayoutTree::DrawNode(int _index, DrawList& _drawList)
 	{
+		// 스크롤로 밀려난 것은 자식까지 통째로 건너뛴다. 처음 보이는 글자도 그때 굽는다.
 		Node& node = nodes[_index];
+		if (node.bounds.Intersect(_drawList.GetClipRect()).IsEmpty())
+			return;
+
 		const Rect& rect = node.result.rect;
 		const BoxStyle& style = node.desc.style;
 		node.result.visible = rect.Intersect(_drawList.GetClipRect());

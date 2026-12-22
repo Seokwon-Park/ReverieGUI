@@ -65,6 +65,7 @@ namespace Reverie
 		void AddMouseLeave();                                    // 마우스가 창 밖으로 나갔다
 		void AddMouseButton(MouseButton _button, bool _down, KeyModifiers _modifiers = {});
 		void AddMouseCancel();                                   // 포커스를 잃는 등으로 뗌을 받을 수 없다. 클릭으로 치지 않는다
+		void AddMouseWheel(float _steps);                        // 위로 한 칸이 1. 정밀 휠은 소수로 온다
 		void AddKey(Key _key, KeyModifiers _modifiers = {});     // 누름과 자동 반복. 뗌은 알리지 않는다
 		void AddCharacter(char32_t _codepoint);                  // 완성된 글자. 제어 문자는 무시한다
 		void AddComposition(std::string_view _text, std::size_t _cursor);    // 조합 중인 글자 전체. 비어 있으면 조합이 끝났다
@@ -150,6 +151,11 @@ namespace Reverie
 		// 마지막으로 끝난 프레임에서의 위치. 그 프레임에 없던 상자는 값이 없다.
 		[[nodiscard]] std::optional<LayoutRect> GetLayoutRect(WidgetId _id) const;
 
+		// ScrollScope가 위로 밀린 거리. 한 번 정해지면 화면에서 사라졌다 돌아와도 남아 있다.
+		// 끝을 넘는 값은 그 프레임의 레이아웃이 잘라 준다.
+		[[nodiscard]] float GetScroll(WidgetId _id) const;
+		void SetScroll(WidgetId _id, float _offset) { scrolls[_id].offset = _offset; }
+
 		// 레이아웃에 놓인 위젯용. 지난 프레임의 위치로 판정하므로 처음 나타난 프레임에는 반응하지 않는다.
 		[[nodiscard]] ButtonState ButtonBehavior(WidgetId _id);
 
@@ -171,6 +177,8 @@ namespace Reverie
 		[[nodiscard]] Rect          GetDisplayRect() const { return { 0.0f, 0.0f, displaySize.x, displaySize.y }; }
 
 	private:
+		friend class ScrollScope;    // 휠을 쓰고 안쪽 위젯의 포커스를 살핀다
+
 		void ProcessInputQueue();
 		void UpdateClickCount();
 		void UpdateDrag();
@@ -200,6 +208,7 @@ namespace Reverie
 		WidgetId                    focusId = InvalidWidgetId;
 		bool                        focusSeen = false;    // focus 위젯이 이번 프레임에도 불렸는지
 		bool                        focusIsNew = false;   // 막 정해져서 위젯이 아직 없을 수 있다
+		bool                        revealFocus = false;  // 클릭이 아닌 방법으로 옮겨 가서 화면 밖에 있을 수 있다
 		std::vector<WidgetId>       focusOrder;           // 이번 프레임에 불린 순서
 		Rect                        caretRect;
 		std::unique_ptr<TextEditor> textEditor;           // 포커스는 하나뿐이라 편집 상태도 하나면 된다
@@ -214,6 +223,15 @@ namespace Reverie
 		bool                                     inLayout = false;
 		std::unordered_map<WidgetId, LayoutRect> layoutRects;       // 마지막으로 끝난 프레임
 		std::unordered_map<WidgetId, LayoutRect> nextLayoutRects;   // 이번 프레임에 모으는 중
+
+		struct ScrollState
+		{
+			float offset = 0.0f;
+			float shown = 0.0f;    // 지난 레이아웃이 실제로 민 거리
+		};
+		std::unordered_map<WidgetId, ScrollState> scrolls;
+		bool                                      scrollMoved = false;    // 지난 프레임에 내용이 움직여서 hotId가 낡았다
+		bool                                      pressWaited = false;    // 그 때문에 누름을 한 번 미뤘다
 
 		DrawList drawList;
 		DrawData drawData;

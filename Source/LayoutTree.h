@@ -40,7 +40,9 @@ namespace Reverie
 			Color       textColor;
 			bool        wrap = false;
 
-			int drawing = -1;    // drawings의 번호
+			int   drawing = -1;       // drawings의 번호
+			bool  scrolls = false;
+			float scroll = 0.0f;      // 자식을 위로 미는 거리. Compute가 내용의 끝을 넘지 않게 자른다
 
 			// 계산 결과. [0]은 가로, [1]은 세로
 			float      size[2] = {};
@@ -58,6 +60,7 @@ namespace Reverie
 		void AddText(Font& _font, std::string_view _text, Color _color, bool _wrap);
 
 		void SetDrawing(DrawFunction _draw);   // 지금 열린 상자
+		void SetScroll(float _offset);         // 지금 열린 상자. 넘친 자식을 세로로 민다
 
 		void Compute();
 		void Draw(DrawList& _drawList);   // LayoutRect::visible도 여기서 정해진다

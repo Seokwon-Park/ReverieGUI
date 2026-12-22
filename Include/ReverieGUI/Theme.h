@@ -34,6 +34,8 @@ namespace Reverie
 		float gap = 8.0f;            // 위젯 안의 라벨과 칸 사이
 		float labelWidth = 100.0f;   // [라벨 | 칸]으로 그리는 위젯의 라벨 폭. 같아서 칸이 세로로 맞는다
 
+		float scrollbarWidth = 10.0f;
+
 		[[nodiscard]] static constexpr Theme Dark() { return {}; }
 		[[nodiscard]] static constexpr Theme Light()
 		{

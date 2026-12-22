@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <Windows.h>
@@ -137,6 +138,7 @@ namespace
 		float position[3] = {};
 		std::string name = "램프";
 		std::string memo;
+		std::vector<std::string> log;
 	};
 
 	Reverie::Color Mix(Reverie::Color _from, Reverie::Color _to, float _ratio)
@@ -153,16 +155,19 @@ namespace
 		constexpr Color Bar = Color::FromBytes(90, 200, 130);
 		constexpr int   MaxCount = 10;
 
+		const auto addLog = [&](std::string_view _text) { _state.log.push_back(std::to_string(_state.log.size() + 1) + ". " + std::string(_text)); };
+
 		Theme& theme = _context.GetTheme();
 		theme = _state.lightTheme ? Theme::Light() : Theme::Dark();
 		theme.rounding = _state.rounding;
 
 		_context.BeginLayout("Demo", _context.GetDisplayRect(), { .padding = Padding::All(40), .style = { .background = theme.background } });
 		{
-			const BoxScope panel(_context,
+			// 창이 충분히 크면 내용만큼, 작으면 창 높이까지만 커지고 안쪽이 스크롤된다
+			const ScrollScope panel(_context, "Panel",
 			{
 				.width = Size::Grow(1, 0, 480),
-				.direction = Direction::Column,
+				.height = Size::Fit(0, std::max(0.0f, _context.GetDisplaySize().y - 80.0f)),
 				.padding = Padding::All(24),
 				.gap = 12,
 				.style = { .background = theme.panel, .border = theme.border, .borderThickness = 2, .rounding = 12 },
@@ -188,7 +193,10 @@ namespace
 				}
 				// ### 뒤가 ID라서 보이는 글자가 바뀌어도 같은 버튼이다
 				if (Button(_context, _state.name + (_state.lampOn ? " 끄기###Lamp" : " 켜기###Lamp")))
+				{
 					_state.lampOn = !_state.lampOn;
+					addLog(_state.lampOn ? "켰습니다" : "껐습니다");
+				}
 			}
 
 			InputText(_context, "이름", _state.name, { .maxLength = 20 });
@@ -211,9 +219,15 @@ namespace
 			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 8 });
 				if (Button(_context, "추가", Size::Grow()))
+				{
 					_state.count = std::min(_state.count + 1, MaxCount);
+					addLog("막대를 추가했습니다");
+				}
 				if (Button(_context, "제거", Size::Grow()))
+				{
 					_state.count = std::max(_state.count - 1, 0);
+					addLog("막대를 제거했습니다");
+				}
 				if (Button(_context, "모두 지우기", Size::Grow()))
 					_state.count = 0;
 			}
@@ -221,6 +235,21 @@ namespace
 				const BoxScope bars(_context, { .width = Size::Grow(), .height = Size::Fixed(24), .gap = 6 });
 				for (int i = 0; i < _state.count; ++i)
 					const BoxScope bar(_context, { .width = Size::Grow(1, 0, 24), .height = Size::Grow(), .style = { .background = Bar, .rounding = 3 } });
+			}
+			{
+				// 스크롤 안의 스크롤. 끝을 보고 있으면 새 기록을 따라간다.
+				const ScrollScope log(_context, "Log",
+				{
+					.height = Size::Fixed(110),
+					.padding = Padding::All(8),
+					.gap = 2,
+					.style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding },
+					.stickToEnd = true,
+				});
+				if (_state.log.empty())
+					Text(_context, "버튼을 누르면 여기에 기록됩니다", theme.textDim);
+				for (const std::string& line : _state.log)
+					Text(_context, line);
 			}
 			TextWrapped(_context, "이름을 바꾸면 위의 버튼도 바뀝니다. 위치 칸은 좌우로 끌거나 더블클릭해 숫자를 치면 바뀝니다.", theme.textDim);
 		}

@@ -11,6 +11,7 @@
 
 #include "ReverieGUI/Context.h"
 #include "ReverieGUI/Core.h"
+#include "LayoutTree.h"
 #include "TextEditor.h"
 
 namespace Reverie
@@ -44,6 +45,34 @@ namespace Reverie
 		{
 			const Font* font = _context.GetDefaultFont();
 			return (font != nullptr ? font->GetHeight() : 0.0f) + _context.GetTheme().paddingY * 2.0f;
+		}
+
+		// 홈을 따라 움직이는 손잡이. _id는 홈의 ID이고 _ratio는 지금 손잡이의 위치(0~1)다.
+		// 이번 프레임에 옮겼으면 새 위치를 돌려준다. ButtonBehavior를 먼저 불러야 한다.
+		std::optional<double> DragHandle(Context& _context, WidgetId _id, Direction _direction, float _handleLength, float _ratio)
+		{
+			// held가 아니라 active로 본다. 움직임과 뗌이 한 프레임에 오면 held는 이미 false다.
+			const std::optional<LayoutRect> last = _context.GetLayoutRect(_id);
+			if (!last || _context.GetActiveId() != _id)
+				return std::nullopt;
+
+			const InputState& input = _context.GetInput();
+			const bool isRow = _direction == Direction::Row;
+			const float travel = (isRow ? last->rect.w : last->rect.h) - _handleLength;
+			const float mouse = (isRow ? input.mousePosition.x - last->rect.x : input.mousePosition.y - last->rect.y) - _handleLength * 0.5f;    // 손잡이 가운데 기준
+			double& grabOffset = _context.GetActiveValue();
+
+			bool moves = (isRow ? input.mouseDelta.x : input.mouseDelta.y) != 0.0f;
+			if (input.IsPressed(MouseButton::Left))
+			{
+				// 손잡이의 가장자리를 잡아도 손잡이가 튀지 않도록 잡은 위치를 기억한다
+				const float offset = mouse - _ratio * travel;
+				if (std::abs(offset) <= _handleLength * 0.5f)
+					grabOffset = offset;
+				else
+					moves = true;
+			}
+			return moves && travel > 0.0f ? std::optional(std::clamp((mouse - grabOffset) / travel, 0.0, 1.0)) : std::nullopt;
 		}
 
 		// 사용자가 바꾼 값을 보이는 자릿수와 범위에 맞춘다
@@ -340,6 +369,121 @@ namespace Reverie
 		context.CloseBox();
 	}
 
+	ScrollScope::ScrollScope(Context& _context, std::string_view _name, const ScrollDesc& _desc)
+		: context(_context)
+		, id(_context.GetId(_name))
+		, barId(HashId("##Scrollbar", id))
+		, focusBegin(_context.focusOrder.size())
+		, stickToEnd(_desc.stickToEnd)
+		, barInset(_desc.style.rounding * 0.5f)
+	{
+		// 바깥 상자 안에 [내용 | 스크롤바]를 놓는다. 밀려 올라간 내용이 테두리를 덮지 않게 그만큼 띄운다.
+		BoxStyle style = _desc.style;
+		style.clip = false;
+		context.OpenBox(
+		{
+			.width = _desc.width,
+			.height = _desc.height,
+			.padding = Padding::All(style.border.A() != 0 ? style.borderThickness : 0.0f),
+			.style = style,
+		});
+		context.OpenBox(
+		{
+			.width = Size::Grow(),
+			.height = Size::Grow(),
+			.direction = Direction::Column,
+			.padding = _desc.padding,
+			.gap = _desc.gap,
+			.style = { .clip = true },
+		}, id);
+		context.PushId(_name);
+	}
+
+	ScrollScope::~ScrollScope()
+	{
+		constexpr float MinHandleLength = 24.0f;
+
+		const LayoutRect last = context.GetLayoutRect(id).value_or(LayoutRect{});
+		const float viewLength = last.rect.h;
+		const float maxOffset = std::max(0.0f, last.content.y - viewLength);
+		const float trackLength = std::max(0.0f, viewLength - barInset * 2.0f);
+		const float handleLength = maxOffset > 0.0f ? std::min(trackLength, std::max(MinHandleLength, trackLength * viewLength / last.content.y)) : 0.0f;
+
+		float offset = context.GetScroll(id);
+		const float before = offset;
+		if (maxOffset > 0.0f)
+		{
+			const ButtonState state = context.ButtonBehavior(barId);
+			(void)state;    // 색은 AddScrollbar가 정한다
+			if (const std::optional<double> ratio = DragHandle(context, barId, Direction::Column, handleLength, std::clamp(offset / maxOffset, 0.0f, 1.0f)))
+				offset = static_cast<float>(*ratio * maxOffset);
+			ApplyInput(offset, last, maxOffset);
+		}
+		const float ratio = maxOffset > 0.0f ? std::clamp(offset / maxOffset, 0.0f, 1.0f) : 0.0f;
+
+		// 새 내용의 길이는 레이아웃이 끝나야 안다. 아주 크게 주면 거기서 끝에 맞춰 자른다.
+		if (stickToEnd && offset == before && before >= maxOffset - 0.5f)
+			offset = Size::Unlimited;
+
+		context.layout->SetScroll(offset);
+		context.CloseBox();
+		if (maxOffset > 0.0f)
+			AddScrollbar(ratio, handleLength);
+		context.PopId();
+		context.CloseBox();
+	}
+
+	void ScrollScope::ApplyInput(float& _offset, const LayoutRect& _last, float _maxOffset)
+	{
+		constexpr float LinesPerStep = 3.0f;
+
+		// 안쪽 영역이 먼저 닫히므로 휠도 안쪽이 먼저 가져간다
+		InputState& input = context.input;
+		const std::optional<LayoutRect> bar = context.GetLayoutRect(barId);
+		const bool mouseOver = input.mouseInside && (_last.visible.Contains(input.mousePosition) || (bar && bar->visible.Contains(input.mousePosition)));
+		if (mouseOver && input.mouseWheel != 0.0f)
+		{
+			const Font* font = context.GetDefaultFont();
+			_offset -= input.mouseWheel * LinesPerStep * (font != nullptr ? font->GetLineSpacing() : 20.0f);
+			_offset = std::clamp(_offset, 0.0f, _maxOffset);
+			input.mouseWheel = 0.0f;
+		}
+
+		// Tab으로 간 위젯이 가려져 있으면 보이는 만큼만 민다
+		const auto begin = context.focusOrder.begin() + static_cast<std::ptrdiff_t>(focusBegin);
+		if (!context.revealFocus || std::find(begin, context.focusOrder.end(), context.focusId) == context.focusOrder.end())
+			return;
+		if (const std::optional<LayoutRect> target = context.GetLayoutRect(context.focusId))
+		{
+			const float margin = context.GetTheme().gap;
+			const float above = _last.rect.y + margin - target->rect.y;
+			const float below = target->rect.Bottom() + margin - _last.rect.Bottom();
+			if (above > 0.0f)
+				_offset -= above;
+			else if (below > 0.0f)
+				_offset += std::min(below, -above);    // 영역보다 큰 위젯은 위쪽을 보인다
+			_offset = std::clamp(_offset, 0.0f, _maxOffset);
+		}
+	}
+
+	void ScrollScope::AddScrollbar(float _ratio, float _handleLength)
+	{
+		const Theme& theme = context.GetTheme();
+		const bool held = context.GetActiveId() == barId;
+		const Color color = held ? theme.controlHeld : context.GetHotId() == barId ? theme.controlHovered : theme.control;
+		const float thickness = std::max(2.0f, theme.scrollbarWidth - 4.0f);
+
+		const BoxScope column(context, { .height = Size::Grow(), .padding = Padding::Symmetric(0.0f, barInset) });
+		const BoxScope track(context, { .width = Size::Fixed(theme.scrollbarWidth), .height = Size::Grow(), .direction = Direction::Column, .alignX = Align::Center }, barId);
+		if (_ratio > 0.0f)
+			Spacer(context, _ratio);
+		{
+			const BoxScope handle(context, { .width = Size::Fixed(thickness), .height = Size::Fixed(_handleLength), .style = { .background = color, .rounding = thickness * 0.5f } });
+		}
+		if (_ratio < 1.0f)
+			Spacer(context, 1.0f - _ratio);
+	}
+
 	void Text(Context& _context, std::string_view _text)
 	{
 		_context.AddTextBox(_text, _context.GetTheme().text);
@@ -418,7 +562,6 @@ namespace Reverie
 		RV_ASSERT(_desc.decimals >= 0 && _desc.decimals <= MaxDecimals);
 
 		const Theme& theme = _context.GetTheme();
-		const InputState& input = _context.GetInput();
 		const WidgetId id = _context.GetId(_label);
 		const ButtonState state = _context.ButtonBehavior(id);
 		bool changed = false;
@@ -426,29 +569,8 @@ namespace Reverie
 		const double range = static_cast<double>(_desc.max) - _desc.min;
 		const auto getRatio = [&] { return range > 0.0 ? static_cast<float>(std::clamp((_value - _desc.min) / range, 0.0, 1.0)) : 0.0f; };
 
-		// held가 아니라 active로 본다. 움직임과 뗌이 한 프레임에 오면 held는 이미 false다.
-		if (const auto last = _context.GetLayoutRect(id); last && _context.GetActiveId() == id)
-		{
-			const float travel = last->rect.w - HandleSlot;
-			const float mouse = input.mousePosition.x - last->rect.x - HandleSlot * 0.5f;    // 손잡이 가운데 기준
-			double& grabOffset = _context.GetActiveValue();
-
-			bool moves = input.mouseDelta.x != 0.0f;
-			if (input.IsPressed(MouseButton::Left))
-			{
-				// 손잡이의 가장자리를 잡아도 손잡이가 튀지 않도록 잡은 위치를 기억한다
-				const float offset = mouse - getRatio() * travel;
-				if (std::abs(offset) <= HandleSlot * 0.5f)
-					grabOffset = offset;
-				else
-					moves = true;
-			}
-			if (moves && travel > 0.0f)
-			{
-				const double ratio = std::clamp((mouse - grabOffset) / travel, 0.0, 1.0);
-				changed = SetFieldValue(_value, _desc.min + ratio * range, _desc.min, _desc.max, _desc.decimals);
-			}
-		}
+		if (const std::optional<double> ratio = DragHandle(_context, id, Direction::Row, HandleSlot, getRatio()))
+			changed = SetFieldValue(_value, _desc.min + *ratio * range, _desc.min, _desc.max, _desc.decimals);
 
 		const Size height = Size::Fixed(GetControlHeight(_context));
 		const BoxScope row(_context, { .width = _desc.width, .height = height, .gap = theme.gap, .alignY = Align::Center });

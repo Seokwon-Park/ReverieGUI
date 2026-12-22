@@ -71,6 +71,7 @@ namespace Reverie
 	struct LayoutRect
 	{
 		Rect rect;
-		Rect visible;   // 클립에 잘리고 남은 부분
+		Rect visible;   // 클립에 잘리고 남은 부분. 전혀 안 보이면 비어 있다
+		Vec2 content;   // 자식을 다 보이는 데 필요한 크기. 여백을 포함한다
 	};
 }

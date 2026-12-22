@@ -43,6 +43,7 @@ namespace Reverie
 	void Context::AddMouseLeave() { inputQueue.push_back(MouseLeaveEvent{}); }
 	void Context::AddMouseButton(MouseButton _button, bool _down, KeyModifiers _modifiers) { inputQueue.push_back(MouseButtonEvent{ _button, _down, _modifiers }); }
 	void Context::AddMouseCancel() { inputQueue.push_back(MouseCancelEvent{}); }
+	void Context::AddMouseWheel(float _steps) { inputQueue.push_back(MouseWheelEvent{ _steps }); }
 	void Context::AddKey(Key _key, KeyModifiers _modifiers) { inputQueue.push_back(KeyEvent{ _key, _modifiers }); }
 	void Context::AddWindowFocus(bool _focused) { inputQueue.push_back(WindowFocusEvent{ _focused }); }
 
@@ -72,6 +73,7 @@ namespace Reverie
 	//   누름 -> 뗌      같은 프레임이면 눌린 적이 없는 것처럼 보인다
 	//   이동 -> 누름    위젯은 한 프레임 먼저 hot이 되어야 눌린다
 	//   누름 -> 이동    누른 위치가 아니라 옮긴 위치에서 누른 것이 된다
+	//   스크롤 -> 누름  마우스 아래의 위젯이 바뀌었으므로 이동과 같다
 	//   누름 <-> 글자   누르면 포커스가 옮겨 가므로 글자가 엉뚱한 위젯에 들어간다
 	//   Tab, Enter, Esc 뒤의 글자도 포커스가 옮겨 간 다음에 처리한다
 	void Context::ProcessInputQueue()
@@ -79,6 +81,7 @@ namespace Reverie
 		input.mousePressed.fill(false);
 		input.mouseReleased.fill(false);
 		input.mouseDelta = {};
+		input.mouseWheel = 0.0f;
 		input.keyboard.clear();
 
 		bool moved = false;
@@ -117,6 +120,12 @@ namespace Reverie
 					continue;   // 이미 그 상태다
 				if (input.mousePressed[slot] || input.mouseReleased[slot] || (moved && button->down) || typed)
 					break;
+				if (button->down && scrollMoved && !pressWaited)
+				{
+					pressWaited = true;    // 매 프레임 움직이는 영역에서도 한 번만 미룬다
+					break;
+				}
+				pressWaited = false;
 				input.mouseDown[slot] = button->down;
 				(button->down ? input.mousePressed : input.mouseReleased)[slot] = true;
 				input.mouseModifiers = button->modifiers;
@@ -130,6 +139,10 @@ namespace Reverie
 					break;
 				input.mouseDown.fill(false);
 				activeId = InvalidWidgetId;   // 뗌으로 알리지 않으므로 클릭이 되지 않는다
+			}
+			else if (const auto* wheel = std::get_if<MouseWheelEvent>(&event))
+			{
+				input.mouseWheel += wheel->steps;
 			}
 			else if (const auto* focus = std::get_if<WindowFocusEvent>(&event))
 			{
@@ -223,6 +236,7 @@ namespace Reverie
 
 		time += deltaTime;
 		ProcessInputQueue();
+		scrollMoved = false;
 		focusSeen = false;
 		focusOrder.clear();
 		nextHotId = InvalidWidgetId;
@@ -350,6 +364,7 @@ namespace Reverie
 
 		if (!focusSeen && !focusIsNew)
 			SetFocus(InvalidWidgetId);
+		revealFocus = focusIsNew && !input.IsPressed(MouseButton::Left);
 		focusIsNew = false;
 	}
 
@@ -376,6 +391,12 @@ namespace Reverie
 		layout->Draw(drawList);
 		for (const LayoutTree::Node& node : layout->GetNodes())
 		{
+			if (node.scrolls)
+			{
+				ScrollState& state = scrolls[node.id];
+				scrollMoved |= state.shown != node.scroll;
+				state = { node.scroll, node.scroll };
+			}
 			if (node.id == InvalidWidgetId)
 				continue;
 			[[maybe_unused]] const bool added = nextLayoutRects.emplace(node.id, node.result).second;
@@ -417,6 +438,12 @@ namespace Reverie
 	{
 		const auto found = layoutRects.find(_id);
 		return found != layoutRects.end() ? std::optional(found->second) : std::nullopt;
+	}
+
+	float Context::GetScroll(WidgetId _id) const
+	{
+		const auto found = scrolls.find(_id);
+		return found != scrolls.end() ? found->second.offset : 0.0f;
 	}
 
 	ButtonState Context::ButtonBehavior(WidgetId _id)

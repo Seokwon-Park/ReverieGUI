@@ -186,6 +186,10 @@ namespace Reverie
 		case WM_RBUTTONUP: OnButton(_window, Right, false, _wParam, _lParam); break;
 		case WM_MBUTTONUP: OnButton(_window, Middle, false, _wParam, _lParam); break;
 
+		case WM_MOUSEWHEEL:
+			context.AddMouseWheel(static_cast<float>(GET_WHEEL_DELTA_WPARAM(_wParam)) / WHEEL_DELTA);
+			break;
+
 		case WM_KEYDOWN:
 			if (const std::optional<Key> key = ToKey(_wParam))
 				context.AddKey(*key, GetModifiers());

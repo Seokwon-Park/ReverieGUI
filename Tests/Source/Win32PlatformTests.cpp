@@ -75,6 +75,18 @@ TEST(Win32, MoveAndButtons)
 	CHECK(test.Frame().IsReleased(MouseButton::Right));
 }
 
+TEST(Win32, WheelAddsUpInSteps)
+{
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	SendMessageW(test.window, WM_MOUSEWHEEL, MAKEWPARAM(0, 120), 0);
+	SendMessageW(test.window, WM_MOUSEWHEEL, MAKEWPARAM(0, 60), 0);
+	CHECK(test.Frame().mouseWheel == 1.5f);
+	SendMessageW(test.window, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT, static_cast<WORD>(-240)), 0);
+	CHECK(test.Frame().mouseWheel == -2.0f);
+	CHECK(test.Frame().mouseWheel == 0.0f);
+}
+
 TEST(Win32, DoubleClickMessageCountsAsPress)
 {
 	TestWindow test;
