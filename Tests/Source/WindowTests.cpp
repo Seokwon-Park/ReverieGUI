@@ -298,6 +298,39 @@ TEST(Window, ClickRightAfterOpeningGoesToNewWindow)
 	CHECK(behind == 1 && inside == 1);
 }
 
+TEST(Window, ClickRightAfterClosing)
+{
+	const auto addClick = [](TwoWindows& _desk)
+	{
+		_desk.context.AddMouseButton(MouseButton::Left, true);
+		_desk.context.AddMouseButton(MouseButton::Left, false);
+	};
+	const auto runFrames = [](TwoWindows& _desk)
+	{
+		for (int i = 0; i < 10; ++i)
+			_desk.Frame();
+	};
+
+	// 창이 사라진 화면을 본 뒤의 클릭은 바로 다음 프레임이어도 뒤에 있던 바탕의 버튼으로 간다
+	TwoWindows desk;
+	desk.Move(343, 117);                    // B의 닫기 버튼
+	addClick(desk);
+	while (desk.showB)
+		desk.Frame();
+	desk.Frame();
+	addClick(desk);
+	runFrames(desk);
+	CHECK(desk.clicksBack == 1);
+
+	// 창이 아직 보일 때 누른 것은 버린다. 닫기 버튼을 두 번 눌러도 뒤의 버튼은 눌리지 않는다
+	TwoWindows twice;
+	twice.Move(343, 117);
+	addClick(twice);
+	addClick(twice);
+	runFrames(twice);
+	CHECK(!twice.showB && twice.clicksBack == 0);
+}
+
 TEST(Window, WheelStaysInFrontWindow)
 {
 	Desk desk;
