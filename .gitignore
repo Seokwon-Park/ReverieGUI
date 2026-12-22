@@ -367,3 +367,8 @@ FodyWeavers.xsd
 *.ddmat
 *.ddmeta
 
+# Premake generated files
+Build/
+*.vcxproj*
+*.slnx
+
