@@ -28,7 +28,10 @@ namespace
 	LRESULT CALLBACK WindowProc(HWND _window, UINT _message, WPARAM _wParam, LPARAM _lParam)
 	{
 		if (auto* platform = reinterpret_cast<Reverie::Win32Platform*>(GetWindowLongPtrW(_window, GWLP_USERDATA)))
-			platform->HandleMessage(_window, _message, _wParam, _lParam);
+		{
+			if (const auto result = platform->HandleMessage(_window, _message, _wParam, _lParam))
+				return *result;
+		}
 
 		if (_message == WM_DESTROY)
 		{
@@ -132,6 +135,8 @@ namespace
 		float brightness = 80.0f;
 		float rounding = 6.0f;
 		float position[3] = {};
+		std::string name = "램프";
+		std::string memo;
 	};
 
 	Reverie::Color Mix(Reverie::Color _from, Reverie::Color _to, float _ratio)
@@ -182,10 +187,12 @@ namespace
 					});
 				}
 				// ### 뒤가 ID라서 보이는 글자가 바뀌어도 같은 버튼이다
-				if (Button(_context, _state.lampOn ? "램프 끄기###Lamp" : "램프 켜기###Lamp"))
+				if (Button(_context, _state.name + (_state.lampOn ? " 끄기###Lamp" : " 켜기###Lamp")))
 					_state.lampOn = !_state.lampOn;
 			}
 
+			InputText(_context, "이름", _state.name, { .maxLength = 20 });
+			InputText(_context, "메모", _state.memo, { .hint = "여기를 눌러 입력하세요" });
 			Slider(_context, "램프 밝기", _state.brightness, { .max = 100, .decimals = 0 });
 			Slider(_context, "모서리", _state.rounding, { .max = 16, .decimals = 1 });
 
@@ -215,7 +222,7 @@ namespace
 				for (int i = 0; i < _state.count; ++i)
 					const BoxScope bar(_context, { .width = Size::Grow(1, 0, 24), .height = Size::Grow(), .style = { .background = Bar, .rounding = 3 } });
 			}
-			TextWrapped(_context, "위치 칸은 누른 채 좌우로 끌면 바뀝니다. 창 폭을 바꾸면 칸 세 개는 같은 폭으로 늘고 줄어듭니다.", theme.textDim);
+			TextWrapped(_context, "이름을 바꾸면 위의 버튼도 바뀝니다. 위치 칸은 누른 채 좌우로 끌면 바뀝니다.", theme.textDim);
 		}
 		_context.EndLayout();
 	}
@@ -279,6 +286,7 @@ int main()
 		context.BeginFrame(deltaTime, { static_cast<float>(client.right), static_cast<float>(client.bottom) });
 		DrawDemo(context, demo);
 		context.EndFrame();
+		platform.Update(window);
 
 		constexpr float Background[4] = { 0.09f, 0.10f, 0.13f, 1.0f };
 		graphics.context->ClearRenderTargetView(graphics.target.Get(), Background);

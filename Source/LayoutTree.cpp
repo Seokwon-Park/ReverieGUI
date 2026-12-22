@@ -105,6 +105,7 @@ namespace Reverie
 	{
 		nodes.clear();
 		openStack.clear();
+		drawings.clear();
 		textBuffer.clear();
 
 		BoxDesc desc = _desc;
@@ -165,6 +166,14 @@ namespace Reverie
 			node.desc.width = Size::Grow();
 		textBuffer += _text;
 		Append(std::move(node));
+	}
+
+	void LayoutTree::SetDrawing(DrawFunction _draw)
+	{
+		Node& node = nodes[openStack.back()];
+		RV_ASSERT(node.drawing < 0 && "상자마다 그리기 함수는 하나만 쓸 수 있다");
+		node.drawing = static_cast<int>(drawings.size());
+		drawings.push_back(std::move(_draw));
 	}
 
 	// ---------------------------------------------------------------- 계산
@@ -354,6 +363,7 @@ namespace Reverie
 	{
 		if (!nodes.empty())
 			DrawNode(0, _drawList);
+		drawings.clear();   // 캡처한 것을 다음 프레임까지 붙잡지 않는다
 	}
 
 	void LayoutTree::DrawNode(int _index, DrawList& _drawList)
@@ -376,6 +386,8 @@ namespace Reverie
 		const bool clips = style.clip && !Covers(rect, node.bounds);
 		if (clips)
 			_drawList.PushClipRect(rect);
+		if (node.drawing >= 0)
+			drawings[node.drawing](_drawList, rect);
 		for (int child = node.firstChild; child >= 0; child = nodes[child].next)
 			DrawNode(child, _drawList);
 		if (clips)

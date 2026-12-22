@@ -1,5 +1,7 @@
 #pragma once
+#include <cstddef>
 #include <limits>
+#include <string>
 #include <string_view>
 
 #include "ReverieGUI/Layout.h"
@@ -75,6 +77,27 @@ namespace Reverie
 
 	// 칸을 누른 채 좌우로 끌어 바꾼다
 	bool DragFloat(Context& _context, std::string_view _label, float& _value, const DragFloatDesc& _desc = {});
+
+	struct InputTextDesc
+	{
+		std::string_view hint;             // 비어 있을 때 흐리게 보이는 안내
+		std::size_t      maxLength = 0;    // 글자 수. 0이면 제한이 없다
+		Size             width = Size::Grow();
+	};
+
+	struct InputTextResult
+	{
+		bool changed = false;              // 이번 프레임에 글자가 바뀌었다
+		bool submitted = false;            // Enter를 눌렀다
+
+		[[nodiscard]] explicit operator bool() const { return changed; }
+	};
+
+	// UTF-8 한 줄 입력. 누르거나 Tab으로 들어가면 편집을 시작하고 칠 때마다 _text를 바꾼다.
+	// Enter는 편집을 끝내고, Esc는 시작할 때의 글자로 되돌리고 끝낸다. 계속 입력받으려면
+	// submitted일 때 _context.SetFocus(_context.GetId(라벨))을 부른다.
+	// 조합 중인 한글은 화면에만 보이고 글자가 완성될 때 _text에 들어간다.
+	InputTextResult InputText(Context& _context, std::string_view _label, std::string& _text, const InputTextDesc& _desc = {});
 
 	// ---------------------------------------------------------------- 위치를 직접 정하는 것
 

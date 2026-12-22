@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +20,8 @@ namespace Reverie
 	class LayoutTree
 	{
 	public:
+		using DrawFunction = std::function<void(DrawList&, const Rect&)>;
+
 		struct Node
 		{
 			WidgetId id = InvalidWidgetId;
@@ -37,6 +40,8 @@ namespace Reverie
 			Color       textColor;
 			bool        wrap = false;
 
+			int drawing = -1;    // drawings의 번호
+
 			// 계산 결과. [0]은 가로, [1]은 세로
 			float      size[2] = {};
 			float      minSize[2] = {};    // Grow가 이보다 작아지지 않는다
@@ -51,6 +56,8 @@ namespace Reverie
 		void Open(WidgetId _id, const BoxDesc& _desc);
 		void Close();
 		void AddText(Font& _font, std::string_view _text, Color _color, bool _wrap);
+
+		void SetDrawing(DrawFunction _draw);   // 지금 열린 상자
 
 		void Compute();
 		void Draw(DrawList& _drawList);   // LayoutRect::visible도 여기서 정해진다
@@ -74,6 +81,7 @@ namespace Reverie
 
 		std::vector<Node> nodes;
 		std::vector<int>  openStack;
+		std::vector<DrawFunction> drawings;   // 쓰는 상자가 적어서 노드에 넣지 않는다
 		std::vector<int>  growers;       // ShareSpace의 임시 목록
 		std::string       textBuffer;    // 모든 글자를 이어 둔 것. 프레임마다 메모리를 다시 잡지 않는다
 		std::string       wrapped;       // WrapPass의 임시 버퍼

@@ -1,10 +1,14 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ReverieGUI/DrawList.h"
@@ -18,6 +22,14 @@
 namespace Reverie
 {
 	class LayoutTree;
+	class TextEditor;
+
+	// 운영체제의 클립보드. 글자는 UTF-8이다.
+	struct ClipboardAccess
+	{
+		std::function<std::string()>           read;
+		std::function<void(std::string_view)>  write;
+	};
 
 	// 누를 수 있는 위젯의 이번 프레임 상태
 	struct ButtonState
@@ -51,8 +63,17 @@ namespace Reverie
 		// 다음 BeginFrame부터 반영된다.
 		void AddMousePosition(Vec2 _position);                   // 창 안쪽 왼쪽 위 기준 픽셀
 		void AddMouseLeave();                                    // 마우스가 창 밖으로 나갔다
-		void AddMouseButton(MouseButton _button, bool _down);
+		void AddMouseButton(MouseButton _button, bool _down, KeyModifiers _modifiers = {});
 		void AddMouseCancel();                                   // 포커스를 잃는 등으로 뗌을 받을 수 없다. 클릭으로 치지 않는다
+		void AddKey(Key _key, KeyModifiers _modifiers = {});     // 누름과 자동 반복. 뗌은 알리지 않는다
+		void AddCharacter(char32_t _codepoint);                  // 완성된 글자. 제어 문자는 무시한다
+		void AddComposition(std::string_view _text, std::size_t _cursor);    // 조합 중인 글자 전체. 비어 있으면 조합이 끝났다
+		void AddWindowFocus(bool _focused);
+
+		// 정하지 않으면 이 Context 안에서만 복사하고 붙여 넣는다
+		void SetClipboard(ClipboardAccess _clipboard) { clipboard = std::move(_clipboard); }
+		[[nodiscard]] std::string GetClipboardText() const { return clipboard.read ? clipboard.read() : localClipboard; }
+		void SetClipboardText(std::string_view _text);
 
 		// 글꼴. 메모리에 읽어 둔 .ttf/.otf 파일을 받아 복사한다. 읽을 수 없으면 nullptr.
 		// 처음 추가한 것이 위젯이 쓰는 기본 글꼴이 된다. 하나도 없으면 위젯은 글자 없이 그린다.
@@ -85,6 +106,22 @@ namespace Reverie
 		// 나중에 부른 위젯이 위에 있는 것으로 본다. 그리는 순서와 같다.
 		[[nodiscard]] ButtonState ButtonBehavior(WidgetId _id, const Rect& _rect);
 
+		// 키보드 포커스. 키보드 입력은 포커스가 있는 위젯 하나만 받는다.
+		// 위젯을 누르거나 Tab을 누르면 옮겨 가고, 다른 곳을 누르거나 그 위젯이 사라지면 풀린다.
+		// 앱이 정할 때는 위젯이 나타나기 한 프레임 전에 불러도 된다. InvalidWidgetId면 푼다.
+		void SetFocus(WidgetId _id);
+		[[nodiscard]] WidgetId GetFocusId() const { return focusId; }
+
+		// 키보드를 받는 위젯이 매 프레임 부른다. 포커스가 있으면 true. 부른 순서가 Tab 순서다.
+		[[nodiscard]] bool FocusBehavior(WidgetId _id);
+
+		// 글자를 입력받는 중이면 true. 앱은 이때 키보드 단축키를 처리하지 않는 것이 좋다.
+		[[nodiscard]] bool WantsTextInput() const { return focusId != InvalidWidgetId; }
+
+		// 커서의 위치. 백엔드가 한자 후보 창을 띄울 곳으로 쓴다.
+		[[nodiscard]] const Rect& GetCaretRect() const { return caretRect; }
+		void SetCaretRect(const Rect& _rect) { caretRect = _rect; }
+
 		// 자동 레이아웃. BeginLayout과 EndLayout 사이에 상자와 위젯을 선언하면 EndLayout이
 		// 크기와 위치를 계산해서 그린다. _rect는 전체가 쓸 자리이고 _root는 맨 바깥 상자다.
 		// 위젯은 부르는 시점에 자기 위치를 모르므로 지난 프레임의 위치로 입력을 판정한다.
@@ -105,6 +142,11 @@ namespace Reverie
 		// 기본 글꼴의 글자. _wrap이면 남은 폭을 모두 쓰고 넘치는 글자는 다음 줄로 보낸다.
 		void AddTextBox(std::string_view _text, Color _color, bool _wrap = false);
 
+		// 지금 열린 상자에 직접 그린다. 위치가 정해지는 EndLayout에서 배경을 그린 뒤, 자식을 그리기 전에 불린다.
+		// 그때까지 살아 있지 않을 지역 변수는 값으로 캡처한다. 상자마다 하나만 쓸 수 있다.
+		using DrawFunction = std::function<void(DrawList&, const Rect&)>;
+		void SetBoxDrawing(DrawFunction _draw);
+
 		// 마지막으로 끝난 프레임에서의 위치. 그 프레임에 없던 상자는 값이 없다.
 		[[nodiscard]] std::optional<LayoutRect> GetLayoutRect(WidgetId _id) const;
 
@@ -114,6 +156,9 @@ namespace Reverie
 		// 누르고 있는 위젯이 뗄 때까지 값 하나를 기억하는 곳. 누르는 순간 0이 된다.
 		// GetActiveId()가 자기 ID일 때만 쓴다.
 		[[nodiscard]] double& GetActiveValue() { return activeValue; }
+
+		// 라이브러리 안의 위젯만 쓴다
+		[[nodiscard]] TextEditor& GetTextEditor() { return *textEditor; }
 
 		// 상태 조회
 		[[nodiscard]] const InputState& GetInput() const { return input; }
@@ -127,6 +172,8 @@ namespace Reverie
 
 	private:
 		void ProcessInputQueue();
+		void UpdateClickCount();
+		void UpdateFocus();
 
 	private:
 		Vec2          displaySize;
@@ -143,6 +190,19 @@ namespace Reverie
 		WidgetId              activeId = InvalidWidgetId;
 		bool                  activeSeen = false;            // active 위젯이 이번 프레임에도 불렸는지
 		double                activeValue = 0.0;
+
+		double time = 0.0;              // deltaTime의 합
+		double lastPressTime = 0.0;     // 더블클릭 판정용
+		Vec2   lastPressPosition;
+
+		WidgetId                    focusId = InvalidWidgetId;
+		bool                        focusSeen = false;    // focus 위젯이 이번 프레임에도 불렸는지
+		bool                        focusIsNew = false;   // 막 정해져서 위젯이 아직 없을 수 있다
+		std::vector<WidgetId>       focusOrder;           // 이번 프레임에 불린 순서
+		Rect                        caretRect;
+		std::unique_ptr<TextEditor> textEditor;           // 포커스는 하나뿐이라 편집 상태도 하나면 된다
+		ClipboardAccess             clipboard;
+		std::string                 localClipboard;
 
 		std::unique_ptr<FontAtlas> atlas;
 		Font*                      defaultFont = nullptr;   // atlas가 소유한다

@@ -2,7 +2,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <variant>
+#include <vector>
 
 #include "ReverieGUI/Types.h"
 
@@ -18,15 +20,38 @@ namespace Reverie
 
 	inline constexpr std::size_t MouseButtonCount = static_cast<std::size_t>(MouseButton::Count);
 
+	// 위젯이 쓰는 키만 있다. 글자는 키가 아니라 Context::AddCharacter로 들어온다.
+	enum class Key : std::uint8_t
+	{
+		Left, Right, Up, Down, Home, End,
+		Backspace, Delete, Enter, Escape, Tab,
+		A, C, V, X, Y, Z    // Ctrl과 함께 쓰는 것
+	};
+
+	struct KeyModifiers
+	{
+		bool ctrl = false;
+		bool shift = false;
+		bool alt = false;
+	};
+
 	// ---------------------------------------------------------------- 이벤트
 
 	// 백엔드가 Context::Add...로 넣는 것. 들어온 순서대로 쌓였다가 BeginFrame에서 처리된다.
 	struct MousePositionEvent { Vec2 position; };
 	struct MouseLeaveEvent {};
-	struct MouseButtonEvent { MouseButton button; bool down; };
+	struct MouseButtonEvent { MouseButton button; bool down; KeyModifiers modifiers; };
 	struct MouseCancelEvent {};
+	struct KeyEvent { Key key; KeyModifiers modifiers; };
+	struct CharacterEvent { char32_t codepoint; };
+	struct CompositionEvent { std::string text; std::size_t cursor; };
+	struct WindowFocusEvent { bool focused; };
 
-	using InputEvent = std::variant<MousePositionEvent, MouseLeaveEvent, MouseButtonEvent, MouseCancelEvent>;
+	using InputEvent = std::variant<MousePositionEvent, MouseLeaveEvent, MouseButtonEvent, MouseCancelEvent,
+		KeyEvent, CharacterEvent, CompositionEvent, WindowFocusEvent>;
+
+	// 키와 글자는 섞인 순서가 중요하므로 따로 모으지 않는다. "ab" 왼쪽 "c"는 "acb"다.
+	using KeyboardEvent = std::variant<KeyEvent, CharacterEvent>;
 
 	// ---------------------------------------------------------------- 이번 프레임의 상태
 
@@ -39,6 +64,17 @@ namespace Reverie
 		std::array<bool, MouseButtonCount> mouseDown = {};       // 눌려 있는 중
 		std::array<bool, MouseButtonCount> mousePressed = {};    // 이번 프레임에 눌림
 		std::array<bool, MouseButtonCount> mouseReleased = {};   // 이번 프레임에 뗌
+
+		int          mouseClickCount = 0;   // 왼쪽 버튼을 같은 곳에서 연달아 누른 횟수. 2면 더블클릭
+		KeyModifiers mouseModifiers;        // 마지막으로 버튼을 누르거나 뗄 때 눌려 있던 키
+
+		std::vector<KeyboardEvent> keyboard;    // 이번 프레임에 들어온 순서대로
+
+		// 한글처럼 여러 번 눌러 만드는 글자의 아직 끝나지 않은 부분. 끝나면 keyboard에 글자로 들어온다.
+		std::string composition;
+		std::size_t compositionCursor = 0;      // composition 안에서 커서의 바이트 위치
+
+		bool windowFocused = true;
 
 		[[nodiscard]] bool IsDown(MouseButton _button) const { return mouseDown[static_cast<std::size_t>(_button)]; }
 		[[nodiscard]] bool IsPressed(MouseButton _button) const { return mousePressed[static_cast<std::size_t>(_button)]; }

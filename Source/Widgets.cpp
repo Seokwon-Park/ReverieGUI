@@ -4,9 +4,12 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <utility>
+#include <variant>
 
 #include "ReverieGUI/Context.h"
 #include "ReverieGUI/Core.h"
+#include "TextEditor.h"
 
 namespace Reverie
 {
@@ -76,6 +79,152 @@ namespace Reverie
 			char             buffer[64];    // float의 최댓값은 39자리
 			std::string_view text;
 		};
+
+		constexpr float  CaretWidth = 1.0f;
+		constexpr double CaretBlinkTime = 0.53;    // 켜져 있는 시간이자 꺼져 있는 시간
+
+		// 앱이 넣은 줄바꿈 때문에 한 줄 칸의 모양이 깨지지 않게 한다. 바이트 위치는 그대로다.
+		std::string ToVisibleLine(std::string_view _text)
+		{
+			std::string result(_text);
+			std::replace_if(result.begin(), result.end(), [](char _byte) { return static_cast<unsigned char>(_byte) < 0x20; }, ' ');
+			return result;
+		}
+
+		// 이번 프레임의 키와 글자를 순서대로 적용한다
+		InputTextResult EditText(Context& _context, TextEditor& _editor, std::string& _text, std::size_t _maxLength)
+		{
+			using Step = TextEditor::Step;
+			InputTextResult result;
+
+			for (const KeyboardEvent& event : _context.GetInput().keyboard)
+			{
+				if (const auto* character = std::get_if<CharacterEvent>(&event))
+				{
+					result.changed |= _editor.Type(_text, character->codepoint, _maxLength);
+					continue;
+				}
+
+				const auto& [key, modifiers] = std::get<KeyEvent>(event);
+				if (modifiers.alt)
+					continue;
+				const bool shift = modifiers.shift;
+				const Step step = modifiers.ctrl ? Step::Word : Step::Character;
+
+				switch (key)
+				{
+				case Key::Left:  _editor.Move(_text, false, step, shift); break;
+				case Key::Right: _editor.Move(_text, true, step, shift); break;
+				case Key::Up:
+				case Key::Home:  _editor.Move(_text, false, Step::All, shift); break;
+				case Key::Down:
+				case Key::End:   _editor.Move(_text, true, Step::All, shift); break;
+
+				case Key::Backspace: result.changed |= _editor.Delete(_text, false, step); break;
+				case Key::Delete:    result.changed |= _editor.Delete(_text, true, step); break;
+
+				case Key::Enter:
+					result.submitted = true;
+					_context.SetFocus(InvalidWidgetId);
+					return result;
+				case Key::Escape:
+					result.changed = _text != _editor.GetOriginal();
+					_text = _editor.GetOriginal();
+					_context.SetFocus(InvalidWidgetId);
+					return result;
+				case Key::Tab:
+					break;    // Context가 포커스를 옮긴다
+
+				default:
+					if (!modifiers.ctrl)
+						break;
+					if (key == Key::A)
+						_editor.SelectAll(_text);
+					if ((key == Key::C || key == Key::X) && _editor.HasSelection())
+					{
+						const auto [begin, end] = _editor.GetSelection();
+						_context.SetClipboardText(std::string_view(_text).substr(begin, end - begin));
+						if (key == Key::X)
+							result.changed |= _editor.DeleteSelection(_text);
+					}
+					if (key == Key::V)
+						result.changed |= _editor.Paste(_text, _context.GetClipboardText(), _maxLength);
+					if (key == Key::Z && !shift)
+						result.changed |= _editor.Undo(_text);
+					if (key == Key::Y || (key == Key::Z && shift))
+						result.changed |= _editor.Redo(_text);
+					break;
+				}
+			}
+			return result;
+		}
+
+		// 편집 중인 칸을 그리는 데 필요한 것. 그릴 때는 편집 상태가 이미 다른 위젯의 것일 수 있어서 복사해 둔다.
+		struct EditView
+		{
+			std::string text;                       // 조합 중인 글자까지 포함한다
+			float       selection[2] = {};          // 왼쪽과 오른쪽 끝
+			float       composition[2] = {};
+			float       caret = 0.0f;
+			float       width = 0.0f;
+			float       scroll = 0.0f;
+			bool        caretVisible = false;
+		};
+
+		EditView BuildEditView(Context& _context, TextEditor& _editor, const std::string& _text, float _visibleWidth)
+		{
+			const InputState& input = _context.GetInput();
+			Font* font = _context.GetDefaultFont();
+			const std::size_t cursor = _editor.GetCursor();
+			const auto [selectionBegin, selectionEnd] = _editor.GetSelection();
+
+			EditView view;
+			view.text = _text;
+			view.text.insert(cursor, input.composition);
+			view.text = ToVisibleLine(view.text);
+			const auto offsetOf = [&](std::size_t _index) { return GetTextOffset(font, view.text, _index); };
+
+			if (_editor.HasSelection())
+			{
+				view.selection[0] = offsetOf(selectionBegin);
+				view.selection[1] = offsetOf(selectionEnd);
+			}
+			if (!input.composition.empty())
+			{
+				view.composition[0] = offsetOf(cursor);
+				view.composition[1] = offsetOf(cursor + input.composition.size());
+				_editor.idleTime = 0.0;
+			}
+			view.caret = offsetOf(cursor + input.compositionCursor);
+			view.width = offsetOf(view.text.size()) + CaretWidth;
+
+			// 커서가 보일 만큼만 민다. 글자를 지워 오른쪽이 비면 다시 당긴다.
+			_editor.scroll = std::clamp(_editor.scroll, view.caret + CaretWidth - _visibleWidth, std::max(view.caret, view.caret + CaretWidth - _visibleWidth));
+			_editor.scroll = std::clamp(_editor.scroll, 0.0f, std::max(0.0f, view.width - _visibleWidth));
+			view.scroll = _editor.scroll;
+
+			view.caretVisible = input.windowFocused && std::fmod(_editor.idleTime, CaretBlinkTime * 2.0) < CaretBlinkTime;
+			_editor.idleTime += _context.GetDeltaTime();
+			return view;
+		}
+
+		void DrawEditView(DrawList& _draw, const Rect& _rect, const EditView& _view, Font* _font, const Theme& _theme)
+		{
+			const float left = _rect.x - _view.scroll;
+			const bool overflows = _view.width > _rect.w;
+			if (overflows)
+				_draw.PushClipRect(_rect);
+			if (_view.selection[1] > _view.selection[0])
+				_draw.AddRectFilled({ left + _view.selection[0], _rect.y, _view.selection[1] - _view.selection[0], _rect.h }, _theme.selection);
+			if (_font != nullptr)
+				_draw.AddText(*_font, { left, _rect.y }, _theme.text, _view.text);
+			if (_view.composition[1] > _view.composition[0])
+				_draw.AddRectFilled({ left + _view.composition[0], _rect.Bottom() - 1.0f, _view.composition[1] - _view.composition[0], 1.0f }, _theme.text);
+			if (_view.caretVisible)
+				_draw.AddRectFilled({ left + _view.caret, _rect.y, CaretWidth, _rect.h }, _theme.text);
+			if (overflows)
+				_draw.PopClipRect();
+		}
 
 		void AddFieldLabel(Context& _context, std::string_view _label)
 		{
@@ -295,6 +444,75 @@ namespace Reverie
 		}, id);
 		Text(_context, NumberText(_value, _desc.decimals).Get());
 		return changed;
+	}
+
+	InputTextResult InputText(Context& _context, std::string_view _label, std::string& _text, const InputTextDesc& _desc)
+	{
+		const Theme& theme = _context.GetTheme();
+		const InputState& input = _context.GetInput();
+		TextEditor& editor = _context.GetTextEditor();
+		Font* font = _context.GetDefaultFont();
+		const WidgetId id = _context.GetId(_label);
+		const ButtonState state = _context.ButtonBehavior(id);
+
+		const bool active = _context.GetActiveId() == id;
+		const bool pressed = active && input.IsPressed(MouseButton::Left);
+		if (pressed)
+			_context.SetFocus(id);
+
+		// 글자가 놓이는 곳. 지난 프레임의 위치다.
+		const std::optional<LayoutRect> last = _context.GetLayoutRect(id);
+		const Rect inner = last ? Rect{ last->rect.x + theme.paddingX, last->rect.y + theme.paddingY,
+			std::max(0.0f, last->rect.w - theme.paddingX * 2.0f), std::max(0.0f, last->rect.h - theme.paddingY * 2.0f) } : Rect{};
+
+		InputTextResult result;
+		if (_context.FocusBehavior(id))
+		{
+			const bool wasEditing = editor.GetId() == id;
+			if (wasEditing)
+				editor.Sync(_text);
+			else
+				editor.Begin(id, _text);
+
+			if (pressed || (active && input.mouseDelta.x != 0.0f && input.mouseClickCount == 1))
+			{
+				const std::size_t index = FindTextIndex(font, ToVisibleLine(_text), input.mousePosition.x - inner.x + editor.scroll);
+				if (pressed && input.mouseClickCount == 2)
+					editor.SelectWord(_text, index);
+				else if (pressed && input.mouseClickCount > 2)
+					editor.SelectAll(_text);
+				else
+					editor.MoveTo(index, !pressed || (wasEditing && input.mouseModifiers.shift));
+			}
+
+			result = EditText(_context, editor, _text, _desc.maxLength);
+			if (!input.composition.empty() && _context.GetFocusId() == id)
+				result.changed |= editor.DeleteSelection(_text);    // 조합하는 글자가 선택을 대신한다
+		}
+		const bool editing = _context.GetFocusId() == id;
+
+		const BoxScope row(_context, { .width = _desc.width, .gap = theme.gap, .alignY = Align::Center });
+		AddFieldLabel(_context, _label);
+		const BoxScope field(_context,
+		{
+			.width = Size::Grow(),
+			.height = Size::Fixed(GetControlHeight(_context)),
+			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
+			.style = { .background = state.hovered && !editing ? theme.fieldHovered : theme.field, .border = editing ? theme.accent : theme.border, .rounding = theme.rounding },
+		}, id);
+		const BoxScope content(_context, { .width = Size::Grow(), .height = Size::Grow(), .style = { .clip = true } });
+
+		if (editing)
+		{
+			EditView view = BuildEditView(_context, editor, _text, inner.w);
+			_context.SetCaretRect({ inner.x + view.caret - view.scroll, inner.y, CaretWidth, inner.h });
+			_context.SetBoxDrawing([view = std::move(view), font, theme](DrawList& _draw, const Rect& _rect) { DrawEditView(_draw, _rect, view, font, theme); });
+		}
+		if (_text.empty() && !(editing && !input.composition.empty()))
+			Text(_context, _desc.hint, theme.textDim);
+		else if (!editing)
+			Text(_context, ToVisibleLine(_text));
+		return result;
 	}
 
 	// ---------------------------------------------------------------- 위치를 직접 정하는 것

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 namespace Reverie
@@ -50,5 +51,37 @@ namespace Reverie
 
 		_offset += length;
 		return codepoint;
+	}
+
+	// 글자 하나를 UTF-8로 덧붙인다. 유니코드가 아닌 값은 ReplacementCharacter가 된다.
+	inline void AppendUtf8(std::string& _text, char32_t _codepoint)
+	{
+		if ((_codepoint >= 0xD800 && _codepoint <= 0xDFFF) || _codepoint > 0x10FFFF)
+			_codepoint = ReplacementCharacter;
+
+		const auto append = [&](char32_t _byte) { _text += static_cast<char>(static_cast<unsigned char>(_byte)); };
+		if (_codepoint < 0x80)
+		{
+			append(_codepoint);
+			return;
+		}
+		if (_codepoint < 0x800)
+		{
+			append(0xC0 | (_codepoint >> 6));
+		}
+		else
+		{
+			if (_codepoint < 0x10000)
+			{
+				append(0xE0 | (_codepoint >> 12));
+			}
+			else
+			{
+				append(0xF0 | (_codepoint >> 18));
+				append(0x80 | ((_codepoint >> 12) & 0x3F));
+			}
+			append(0x80 | ((_codepoint >> 6) & 0x3F));
+		}
+		append(0x80 | (_codepoint & 0x3F));
 	}
 }

@@ -1,5 +1,9 @@
 // 숨긴 창에 메시지를 직접 넣어 Context에 전달되는 입력을 본다. 실제 마우스는 쓰지 않는다.
+#include <string>
+#include <variant>
+
 #include <Windows.h>
+#include <imm.h>
 
 #include "ReverieGUI/ReverieGUI.h"
 #include "ReverieWin32.h"
@@ -12,7 +16,10 @@ namespace
 	LRESULT CALLBACK TestWindowProc(HWND _window, UINT _message, WPARAM _wParam, LPARAM _lParam)
 	{
 		if (auto* platform = reinterpret_cast<Win32Platform*>(GetWindowLongPtrW(_window, GWLP_USERDATA)))
-			platform->HandleMessage(_window, _message, _wParam, _lParam);
+		{
+			if (const auto result = platform->HandleMessage(_window, _message, _wParam, _lParam))
+				return *result;
+		}
 		return DefWindowProcW(_window, _message, _wParam, _lParam);
 	}
 
@@ -41,6 +48,8 @@ namespace
 		}
 
 		void Send(UINT _message, int _x = 0, int _y = 0) { SendMessageW(window, _message, 0, MAKELPARAM(_x, _y)); }
+
+		void SendKey(UINT _message, WPARAM _key) { SendMessageW(window, _message, _key, 0); }
 
 		const InputState& Frame()
 		{
@@ -123,4 +132,99 @@ TEST(Win32, LosingCaptureOrFocusCancelsPress)
 		CHECK(!test.context.GetInput().IsReleased(MouseButton::Left));    // 클릭으로 이어지면 안 된다
 		CHECK(GetCapture() == nullptr);
 	}
+}
+
+// ---------------------------------------------------------------- 키보드
+
+namespace
+{
+	// 글자는 그대로, 키는 "<번호>"로 적는다
+	std::string Describe(const InputState& _input)
+	{
+		std::string result;
+		for (const KeyboardEvent& event : _input.keyboard)
+		{
+			if (const auto* character = std::get_if<CharacterEvent>(&event))
+				AppendUtf8(result, character->codepoint);
+			else
+				result += "<" + std::to_string(static_cast<int>(std::get<KeyEvent>(event).key)) + ">";
+		}
+		return result;
+	}
+}
+
+TEST(Win32Keyboard, CharactersAndKeysKeepOrder)
+{
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	test.SendKey(WM_CHAR, L'a');
+	test.SendKey(WM_KEYDOWN, VK_LEFT);
+	test.SendKey(WM_CHAR, 0xD55C);          // 한
+	test.SendKey(WM_CHAR, 0xD83D);          // 이모지는 두 번에 나뉘어 온다
+	test.SendKey(WM_CHAR, 0xDE00);
+	test.SendKey(WM_KEYDOWN, VK_F5);        // 쓰지 않는 키
+	test.SendKey(WM_CHAR, 0xDE00);          // 짝이 없는 뒤쪽 절반
+	test.SendKey(WM_KEYDOWN, VK_BACK);
+	test.SendKey(WM_CHAR, 8);               // TranslateMessage가 만드는 제어 문자
+	CHECK(Describe(test.Frame()) == "a<0>\xED\x95\x9C\xF0\x9F\x98\x80<6>");
+	CHECK(test.Frame().keyboard.empty());
+}
+
+TEST(Win32Keyboard, ReadsModifiers)
+{
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	BYTE before[256] = {};
+	GetKeyboardState(before);
+	BYTE state[256] = {};
+	state[VK_CONTROL] = 0x80;
+	SetKeyboardState(state);                // 이 스레드가 보는 상태만 바뀐다
+	test.SendKey(WM_KEYDOWN, 'C');
+	SetKeyboardState(before);
+	const InputState& input = test.Frame();
+	REQUIRE(input.keyboard.size() == 1);
+	const KeyEvent key = std::get<KeyEvent>(input.keyboard[0]);
+	CHECK(key.key == Key::C && key.modifiers.ctrl && !key.modifiers.shift);
+
+	SendMessageW(test.window, WM_LBUTTONDOWN, MK_LBUTTON | MK_SHIFT, 0);
+	test.Frame();
+	CHECK(test.Frame().mouseModifiers.shift);
+	test.Send(WM_LBUTTONUP);
+}
+
+TEST(Win32Keyboard, InputMethodFollowsFocus)
+{
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	const auto isOn = [&]
+	{
+		const HIMC method = ImmGetContext(test.window);
+		if (method != nullptr)
+			ImmReleaseContext(test.window, method);
+		return method != nullptr;
+	};
+	if (!isOn())
+		return;    // 입력기가 없는 Windows
+
+	test.Frame();
+	test.platform.Update(test.window);
+	CHECK(!isOn());
+	test.context.SetFocus(1);
+	test.platform.Update(test.window);
+	CHECK(isOn());
+	test.context.SetFocus(InvalidWidgetId);
+	test.platform.Update(test.window);
+	CHECK(!isOn());
+}
+
+TEST(Win32Keyboard, CompositionMessagesAreTakenOnlyWhileTyping)
+{
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	CHECK(!test.platform.HandleMessage(test.window, WM_IME_STARTCOMPOSITION, 0, 0));
+	test.context.SetFocus(1);
+	CHECK(test.platform.HandleMessage(test.window, WM_IME_STARTCOMPOSITION, 0, 0) == 0);
+	CHECK(test.platform.HandleMessage(test.window, WM_IME_COMPOSITION, 0, 0) == 0);
+	(void)test.platform.HandleMessage(test.window, WM_IME_ENDCOMPOSITION, 0, 0);
+	CHECK(test.Frame().composition.empty());
 }
