@@ -222,7 +222,7 @@ namespace
 				for (int i = 0; i < _state.count; ++i)
 					const BoxScope bar(_context, { .width = Size::Grow(1, 0, 24), .height = Size::Grow(), .style = { .background = Bar, .rounding = 3 } });
 			}
-			TextWrapped(_context, "이름을 바꾸면 위의 버튼도 바뀝니다. 위치 칸은 누른 채 좌우로 끌면 바뀝니다.", theme.textDim);
+			TextWrapped(_context, "이름을 바꾸면 위의 버튼도 바뀝니다. 위치 칸은 좌우로 끌거나 더블클릭해 숫자를 치면 바뀝니다.", theme.textDim);
 		}
 		_context.EndLayout();
 	}

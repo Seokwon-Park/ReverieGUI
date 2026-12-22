@@ -173,6 +173,7 @@ namespace Reverie
 	private:
 		void ProcessInputQueue();
 		void UpdateClickCount();
+		void UpdateDrag();
 		void UpdateFocus();
 
 	private:
@@ -194,6 +195,7 @@ namespace Reverie
 		double time = 0.0;              // deltaTime의 합
 		double lastPressTime = 0.0;     // 더블클릭 판정용
 		Vec2   lastPressPosition;
+		bool   dragging = false;        // 마지막으로 누른 뒤 3픽셀 넘게 움직였다
 
 		WidgetId                    focusId = InvalidWidgetId;
 		bool                        focusSeen = false;    // focus 위젯이 이번 프레임에도 불렸는지

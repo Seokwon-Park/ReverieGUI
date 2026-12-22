@@ -59,6 +59,7 @@ namespace Reverie
 	{
 		Vec2 mousePosition;
 		Vec2 mouseDelta;            // 이번 프레임에 움직인 거리. 창에 막 들어온 프레임은 0
+		Vec2 dragDelta;             // 왼쪽 버튼으로 이번 프레임에 끈 거리. 손떨림과 구별하려고 3픽셀을 넘을 때부터 한꺼번에 센다
 		bool mouseInside = false;   // false면 마우스가 창 밖에 있고 mousePosition은 뜻이 없다
 
 		std::array<bool, MouseButtonCount> mouseDown = {};       // 눌려 있는 중

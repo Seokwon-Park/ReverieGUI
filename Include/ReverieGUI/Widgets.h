@@ -75,7 +75,8 @@ namespace Reverie
 	// 누른 곳으로 손잡이가 온다. 손잡이를 잡았으면 움직일 때만 바뀐다.
 	bool Slider(Context& _context, std::string_view _label, float& _value, const SliderDesc& _desc = {});
 
-	// 칸을 누른 채 좌우로 끌어 바꾼다
+	// 칸을 누른 채 좌우로 끌어 바꾼다. 더블클릭하거나 Ctrl을 누르고 클릭하거나 Tab으로 들어가면 숫자를 직접 친다.
+	// 치는 동안 _value도 바로 바뀐다. 숫자가 아닌 글자면 편집하기 전의 값이고, Esc도 그 값으로 되돌린다.
 	bool DragFloat(Context& _context, std::string_view _label, float& _value, const DragFloatDesc& _desc = {});
 
 	struct InputTextDesc

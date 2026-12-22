@@ -162,6 +162,7 @@ namespace Reverie
 		}
 
 		inputQueue.erase(inputQueue.begin(), inputQueue.begin() + static_cast<std::ptrdiff_t>(consumed));
+		UpdateDrag();
 	}
 
 	void Context::UpdateClickCount()
@@ -171,10 +172,30 @@ namespace Reverie
 
 		const float x = input.mousePosition.x - lastPressPosition.x;
 		const float y = input.mousePosition.y - lastPressPosition.y;
-		const bool repeated = input.mouseClickCount > 0 && time - lastPressTime <= MaxInterval && x * x + y * y <= MaxDistance * MaxDistance;
+		const bool repeated = input.mouseClickCount > 0 && !dragging && time - lastPressTime <= MaxInterval && x * x + y * y <= MaxDistance * MaxDistance;
 		input.mouseClickCount = repeated ? input.mouseClickCount + 1 : 1;
 		lastPressTime = time;
 		lastPressPosition = input.mousePosition;
+		dragging = false;
+	}
+
+	void Context::UpdateDrag()
+	{
+		constexpr float Threshold = 3.0f;
+
+		input.dragDelta = {};
+		if (!input.IsDown(MouseButton::Left) && !input.IsReleased(MouseButton::Left))
+			return;
+		if (dragging)
+		{
+			input.dragDelta = input.mouseDelta;
+			return;
+		}
+
+		const Vec2 distance = { input.mousePosition.x - lastPressPosition.x, input.mousePosition.y - lastPressPosition.y };
+		dragging = distance.x * distance.x + distance.y * distance.y >= Threshold * Threshold;
+		if (dragging)
+			input.dragDelta = distance;    // 기다리는 동안 움직인 것도 잃지 않는다
 	}
 
 	// ---------------------------------------------------------------- 글꼴

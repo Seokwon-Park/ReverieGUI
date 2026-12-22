@@ -45,6 +45,10 @@ namespace Reverie
 		float  scroll = 0.0f;        // 왼쪽으로 밀려 안 보이는 폭
 		double idleTime = 0.0;       // 마지막 조작 뒤로 지난 시간. 커서 깜박임에 쓴다
 
+		// 앱이 글자 대신 숫자를 가진 위젯용
+		std::string numberText;           // 편집 중인 글자
+		float       numberBefore = 0.0f;  // 편집을 시작할 때의 값
+
 	private:
 		enum class Edit { None, Typing, Deleting };
 

@@ -2,6 +2,8 @@
 #include <cmath>
 #include <initializer_list>
 #include <limits>
+#include <string_view>
+#include <utility>
 
 #include "ReverieGUI/ReverieGUI.h"
 #include "TestFont.h"
@@ -226,9 +228,15 @@ TEST(DragFloat, MovesBySpeedAndOnlyWhenDragged)
 	Drag(context, { 150 }, frame);
 	frame();
 	CHECK(value == 1.234f && changes == 0);
-	context.AddMousePosition({ 160, 105 });
+	context.AddMousePosition({ 152, 105 });    // 손떨림은 끈 것이 아니다
+	frame();
+	CHECK(value == 1.234f && changes == 0);
+	context.AddMousePosition({ 160, 105 });    // 끌기로 인정되면 처음 누른 곳부터 센다
 	frame();
 	CHECK(Near(value, 6.23f) && changes == 1);
+	context.AddMousePosition({ 161, 105 });    // 그 뒤로는 1픽셀씩 따라온다
+	frame();
+	CHECK(Near(value, 6.73f) && changes == 2);
 	context.AddMousePosition({ 700, 105 });    // 칸 밖
 	frame();
 	CHECK(Near(value, 276.23f));
@@ -306,6 +314,218 @@ TEST(DragFloat, StartsFreshEachTime)
 	Release(context, frame);
 	Drag(context, { 250, 253 }, frame);
 	CHECK(a == 200.0f && b == 3.0f);
+}
+
+// ---------------------------------------------------------------- DragFloat에 숫자 치기
+
+namespace
+{
+	// 칸 두 개. A는 x = 100 ~ 206, B는 206 ~ 312
+	struct NumberFields
+	{
+		Context       context;
+		float         a = 1.234f;
+		float         b = 5.0f;
+		int           changes = 0;
+		DragFloatDesc desc = { .speed = 1 };
+
+		NumberFields() { Step(); }
+
+		void Step(float _deltaTime = 0.0f)
+		{
+			context.BeginFrame(_deltaTime, { 800, 600 });
+			context.BeginLayout("Test", { 100, 100, 212, 400 });
+			changes += DragFloat(context, "##A", a, desc);
+			changes += DragFloat(context, "##B", b, desc);
+			context.EndLayout();
+			context.EndFrame();
+		}
+
+		void Click(float _x, KeyModifiers _modifiers = {})
+		{
+			context.AddMousePosition({ _x, 105 });
+			context.AddMouseButton(MouseButton::Left, true, _modifiers);
+			context.AddMouseButton(MouseButton::Left, false);
+			Flush();
+		}
+
+		void DoubleClick(float _x)
+		{
+			Click(_x);
+			Click(_x);
+		}
+
+		void Type(std::string_view _text)
+		{
+			for (const char character : _text)
+				context.AddCharacter(static_cast<char32_t>(character));
+			Flush();
+		}
+
+		void Press(Key _key, KeyModifiers _modifiers = {})
+		{
+			context.AddKey(_key, _modifiers);
+			Flush();
+		}
+
+		void Flush()
+		{
+			for (int i = 0; i < 6; ++i)
+				Step();
+		}
+	};
+}
+
+TEST(DragFloatInput, DoubleClickReplacesValue)
+{
+	NumberFields test;
+	test.Click(150);
+	CHECK(!test.context.WantsTextInput());      // 한 번 누른 것은 끌기의 시작이다
+	test.Step(1.0f);
+	test.DoubleClick(150);
+	CHECK(test.context.WantsTextInput());
+	CHECK(test.a == 1.234f && test.changes == 0);
+
+	test.Type("-7.5");                          // 전체가 선택돼 있어서 바로 바뀐다
+	CHECK(test.a == -7.5f);
+	test.Press(Key::Enter);
+	CHECK(test.a == -7.5f && !test.context.WantsTextInput());
+	test.Type("9");
+	CHECK(test.a == -7.5f);
+}
+
+TEST(DragFloatInput, LeavingWithoutTypingKeepsExactValue)
+{
+	NumberFields test;
+	test.Click(150, { .ctrl = true });
+	CHECK(test.context.WantsTextInput());
+	test.Press(Key::Enter);
+	CHECK(test.a == 1.234f);                    // 1.23으로 보여도 바꾸지 않는다
+
+	test.Click(150, { .ctrl = true });
+	test.Press(Key::End);
+	test.Type("9");
+	CHECK(Near(test.a, 1.24f));                 // 1.239
+	test.Press(Key::Backspace);
+	CHECK(test.a == 1.234f);                    // 처음 글자로 돌아오면 처음 값이다
+}
+
+TEST(DragFloatInput, EscapeAndInvalidTextRestoreValue)
+{
+	for (const std::string_view text : { "", "-", "abc", "1.2.3", "12x", "inf", "nan", "1e999", "+-5", "0x10", "1 2" })
+	{
+		NumberFields test;
+		test.Click(150, { .ctrl = true });
+		test.Type("42");
+		CHECK(test.a == 42.0f);
+		test.Press(Key::A, { .ctrl = true });
+		test.Press(Key::Backspace);
+		test.Type(text);
+		CHECK(test.a == 1.234f);
+		test.Press(Key::Enter);
+		CHECK(test.a == 1.234f);
+	}
+
+	NumberFields test;
+	test.Click(150, { .ctrl = true });
+	test.Type("42");
+	test.Press(Key::Escape);
+	CHECK(test.a == 1.234f && !test.context.WantsTextInput());
+}
+
+TEST(DragFloatInput, AcceptsNumberForms)
+{
+	const std::pair<std::string_view, float> cases[] = { { "+3", 3.0f }, { ".5", 0.5f }, { "-.25", -0.25f }, { "7.", 7.0f }, { "1e2", 100.0f }, { "  8 ", 8.0f }, { "1.239", 1.24f }, { "-0", 0.0f } };
+	for (const auto& [text, expected] : cases)
+	{
+		NumberFields test;
+		test.Click(150, { .ctrl = true });
+		test.Type(text);
+		CHECK(Near(test.a, expected));
+	}
+}
+
+TEST(DragFloatInput, ClampsButLetsUserKeepTyping)
+{
+	NumberFields test;
+	test.desc.min = 10;
+	test.desc.max = 60;
+	test.a = 20;
+	test.Click(150, { .ctrl = true });
+	test.Type("5");
+	CHECK(test.a == 10.0f);
+	test.Type("0");                             // 칸의 글자는 "10"이 아니라 "5"였다
+	CHECK(test.a == 50.0f);
+	test.Type("0");
+	CHECK(test.a == 60.0f);
+}
+
+TEST(DragFloatInput, MovingToOtherFieldKeepsBothValues)
+{
+	NumberFields test;
+	test.Click(150, { .ctrl = true });
+	test.Type("11");
+	test.Press(Key::Tab);
+	test.Type("22");
+	CHECK(test.a == 11.0f && test.b == 22.0f);
+	test.Press(Key::Tab, { .shift = true });
+	test.Type("33");
+	CHECK(test.a == 33.0f && test.b == 22.0f);
+
+	test.Step(1.0f);
+	test.Click(250, { .ctrl = true });          // A를 편집하다가 바로 B를 편집한다
+	test.Type("44");
+	CHECK(test.a == 33.0f && test.b == 44.0f);
+	test.Step(1.0f);
+	test.Click(150);                            // 뒤의 칸을 편집하다가 앞의 칸을 한 번만 누른다
+	CHECK(test.a == 33.0f && test.b == 44.0f && !test.context.WantsTextInput());
+}
+
+TEST(DragFloatInput, SecondPressAfterDragIsNotDoubleClick)
+{
+	NumberFields test;
+	test.b = 0;
+	for (int i = 0; i < 2; ++i)                 // 제자리로 빠르게 돌아와 다시 끈다
+	{
+		test.context.AddMousePosition({ 250, 105 });
+		test.context.AddMouseButton(MouseButton::Left, true);
+		test.Flush();
+		test.context.AddMousePosition({ 260, 105 });
+		test.context.AddMouseButton(MouseButton::Left, false);
+		test.Flush();
+	}
+	CHECK(test.b == 20.0f && !test.context.WantsTextInput());
+}
+
+TEST(DragFloatInput, ShakyDoubleClickDoesNotChangeValue)
+{
+	NumberFields test;
+	test.context.AddMousePosition({ 150, 105 });
+	test.context.AddMouseButton(MouseButton::Left, true);
+	test.context.AddMousePosition({ 152, 106 });
+	test.context.AddMouseButton(MouseButton::Left, false);
+	test.context.AddMouseButton(MouseButton::Left, true);
+	test.context.AddMousePosition({ 151, 105 });
+	test.context.AddMouseButton(MouseButton::Left, false);
+	test.Flush();
+	test.Flush();
+	CHECK(test.context.WantsTextInput());
+	CHECK(test.a == 1.234f && test.changes == 0);
+}
+
+TEST(DragFloatInput, FieldKeepsItsPlaceWhileEditing)
+{
+	Context context;
+	context.AddFont(BuildTestFont(), TestFontSize);
+	float value = 1;
+	WidgetId id = InvalidWidgetId;
+	const auto frame = [&] { Frame(context, [&] { id = context.GetId("Name"); DragFloat(context, "Name", value); }); };
+	frame();
+	const Rect before = RectOf(context, id);
+	CHECK((before == Rect{ 208, 100, 104, 28 }));
+	context.SetFocus(id);
+	frame();
+	CHECK(RectOf(context, id) == before);
 }
 
 TEST(DragFloat, NumbersNeverShowNegativeZero)

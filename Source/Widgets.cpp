@@ -4,6 +4,8 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <optional>
+#include <system_error>
 #include <utility>
 #include <variant>
 
@@ -226,6 +228,76 @@ namespace Reverie
 				_draw.PopClipRect();
 		}
 
+		// 칸 안에서 글자가 놓이는 곳. 지난 프레임의 위치다.
+		Rect GetTextRect(const Context& _context, WidgetId _id)
+		{
+			const std::optional<LayoutRect> last = _context.GetLayoutRect(_id);
+			if (!last)
+				return {};
+			const Theme& theme = _context.GetTheme();
+			return { last->rect.x + theme.paddingX, last->rect.y + theme.paddingY,
+				std::max(0.0f, last->rect.w - theme.paddingX * 2.0f), std::max(0.0f, last->rect.h - theme.paddingY * 2.0f) };
+		}
+
+		// 포커스가 있는 칸의 한 프레임. 편집을 막 시작했으면 전체를 선택한다.
+		// _pressed면 이번 프레임에 누른 곳으로 커서를 옮긴다.
+		InputTextResult UpdateEditing(Context& _context, WidgetId _id, std::string& _text, std::size_t _maxLength, bool _pressed)
+		{
+			const InputState& input = _context.GetInput();
+			TextEditor& editor = _context.GetTextEditor();
+			const bool wasEditing = editor.GetId() == _id;
+			if (wasEditing)
+				editor.Sync(_text);
+			else
+				editor.Begin(_id, _text);
+
+			const bool selecting = _context.GetActiveId() == _id && input.mouseDelta.x != 0.0f && input.mouseClickCount == 1;
+			if (_pressed || selecting)
+			{
+				const float x = input.mousePosition.x - GetTextRect(_context, _id).x + editor.scroll;
+				const std::size_t index = FindTextIndex(_context.GetDefaultFont(), ToVisibleLine(_text), x);
+				if (_pressed && input.mouseClickCount == 2)
+					editor.SelectWord(_text, index);
+				else if (_pressed && input.mouseClickCount > 2)
+					editor.SelectAll(_text);
+				else
+					editor.MoveTo(index, !_pressed || (wasEditing && input.mouseModifiers.shift));
+			}
+
+			InputTextResult result = EditText(_context, editor, _text, _maxLength);
+			if (!input.composition.empty() && _context.GetFocusId() == _id)
+				result.changed |= editor.DeleteSelection(_text);    // 조합하는 글자가 선택을 대신한다
+			return result;
+		}
+
+		// 지금 열린 상자에 편집 중인 글자, 선택, 커서를 그린다
+		void AddEditingText(Context& _context, WidgetId _id, const std::string& _text)
+		{
+			const Rect rect = GetTextRect(_context, _id);
+			EditView view = BuildEditView(_context, _context.GetTextEditor(), _text, rect.w);
+			_context.SetCaretRect({ rect.x + view.caret - view.scroll, rect.y, CaretWidth, rect.h });
+			_context.SetBoxDrawing([view = std::move(view), font = _context.GetDefaultFont(), theme = _context.GetTheme()](DrawList& _draw, const Rect& _rect)
+			{
+				DrawEditView(_draw, _rect, view, font, theme);
+			});
+		}
+
+		// 전체가 숫자 하나일 때만 값이 있다. 앞뒤 공백과 '+'는 괜찮다.
+		std::optional<double> ParseNumber(std::string_view _text)
+		{
+			while (_text.starts_with(' '))
+				_text.remove_prefix(1);
+			while (_text.ends_with(' '))
+				_text.remove_suffix(1);
+			if (_text.starts_with('+') && !_text.starts_with("+-"))
+				_text.remove_prefix(1);
+
+			double number = 0.0;
+			const std::from_chars_result result = std::from_chars(_text.data(), _text.data() + _text.size(), number);
+			const bool isWhole = result.ec == std::errc() && result.ptr == _text.data() + _text.size();
+			return isWhole && std::isfinite(number) ? std::optional(number) : std::nullopt;    // "inf"와 "nan"도 읽히므로 거른다
+		}
+
 		void AddFieldLabel(Context& _context, std::string_view _label)
 		{
 			const std::string_view visible = GetVisiblePart(_label);
@@ -419,30 +491,62 @@ namespace Reverie
 		const ButtonState state = _context.ButtonBehavior(id);
 		bool changed = false;
 
-		if (_context.GetActiveId() == id)
+		const bool active = _context.GetActiveId() == id;
+		const bool pressed = active && input.IsPressed(MouseButton::Left);
+		if (pressed && (input.mouseClickCount == 2 || input.mouseModifiers.ctrl))
+			_context.SetFocus(id);
+
+		if (_context.FocusBehavior(id))
+		{
+			TextEditor& editor = _context.GetTextEditor();
+			const bool wasEditing = editor.GetId() == id;
+			if (!wasEditing)
+			{
+				editor.numberText = NumberText(_value, _desc.decimals).Get();
+				editor.numberBefore = _value;
+			}
+
+			// 끝날 때 한 번에 넣지 않고 칠 때마다 넣는다. 다른 칸을 누르면 편집이 끝난 것을 알 수 없기 때문이다.
+			if (UpdateEditing(_context, id, editor.numberText, 0, pressed && wasEditing).changed)
+			{
+				const std::optional<double> number = ParseNumber(editor.numberText);
+				const float before = _value;
+				if (number && editor.numberText != editor.GetOriginal())
+					SetFieldValue(_value, *number, _desc.min, _desc.max, _desc.decimals);
+				else
+					_value = editor.numberBefore;    // 보이는 자릿수보다 자세한 값도 그대로 돌아온다
+				changed = _value != before;
+			}
+		}
+		else if (active)
 		{
 			// float에 바로 더하면 큰 값이나 반올림 때문에 작은 움직임이 사라진다. 그래서 double에 따로 모은다.
 			double& exact = _context.GetActiveValue();
-			if (input.IsPressed(MouseButton::Left) || _value != ToFieldValue(exact, _desc.min, _desc.max, _desc.decimals))
+			if (pressed || _value != ToFieldValue(exact, _desc.min, _desc.max, _desc.decimals))
 				exact = std::isnan(_value) ? 0.0 : _value;    // 처음 눌렀거나 끄는 동안 앱이 값을 바꿨다
-			if (input.mouseDelta.x != 0.0f)
+			if (input.dragDelta.x != 0.0f)
 			{
 				// 끝에서 더 끌고 간 만큼 되돌아와야 하는 일이 없도록 모으는 값도 자른다
-				exact = std::clamp(exact + static_cast<double>(input.mouseDelta.x) * _desc.speed, static_cast<double>(_desc.min), static_cast<double>(_desc.max));
+				exact = std::clamp(exact + static_cast<double>(input.dragDelta.x) * _desc.speed, static_cast<double>(_desc.min), static_cast<double>(_desc.max));
 				changed = SetFieldValue(_value, exact, _desc.min, _desc.max, _desc.decimals);
 			}
 		}
+		const bool editing = _context.GetFocusId() == id;
 
 		const BoxScope row(_context, { .width = _desc.width, .gap = theme.gap, .alignY = Align::Center });
 		AddFieldLabel(_context, _label);
 		const BoxScope field(_context,
 		{
 			.width = Size::Grow(),
+			.height = Size::Fixed(GetControlHeight(_context)),
 			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
-			.alignX = Align::Center,
-			.style = { .background = GetFieldColor(theme, state), .border = theme.border, .rounding = theme.rounding, .clip = true },
+			.style = { .background = editing ? theme.field : GetFieldColor(theme, state), .border = editing ? theme.accent : theme.border, .rounding = theme.rounding },
 		}, id);
-		Text(_context, NumberText(_value, _desc.decimals).Get());
+		const BoxScope content(_context, { .width = Size::Grow(), .height = Size::Grow(), .alignX = Align::Center, .style = { .clip = true } });
+		if (editing)
+			AddEditingText(_context, id, _context.GetTextEditor().numberText);
+		else
+			Text(_context, NumberText(_value, _desc.decimals).Get());
 		return changed;
 	}
 
@@ -450,45 +554,15 @@ namespace Reverie
 	{
 		const Theme& theme = _context.GetTheme();
 		const InputState& input = _context.GetInput();
-		TextEditor& editor = _context.GetTextEditor();
-		Font* font = _context.GetDefaultFont();
 		const WidgetId id = _context.GetId(_label);
 		const ButtonState state = _context.ButtonBehavior(id);
-
-		const bool active = _context.GetActiveId() == id;
-		const bool pressed = active && input.IsPressed(MouseButton::Left);
+		const bool pressed = _context.GetActiveId() == id && input.IsPressed(MouseButton::Left);
 		if (pressed)
 			_context.SetFocus(id);
 
-		// 글자가 놓이는 곳. 지난 프레임의 위치다.
-		const std::optional<LayoutRect> last = _context.GetLayoutRect(id);
-		const Rect inner = last ? Rect{ last->rect.x + theme.paddingX, last->rect.y + theme.paddingY,
-			std::max(0.0f, last->rect.w - theme.paddingX * 2.0f), std::max(0.0f, last->rect.h - theme.paddingY * 2.0f) } : Rect{};
-
 		InputTextResult result;
 		if (_context.FocusBehavior(id))
-		{
-			const bool wasEditing = editor.GetId() == id;
-			if (wasEditing)
-				editor.Sync(_text);
-			else
-				editor.Begin(id, _text);
-
-			if (pressed || (active && input.mouseDelta.x != 0.0f && input.mouseClickCount == 1))
-			{
-				const std::size_t index = FindTextIndex(font, ToVisibleLine(_text), input.mousePosition.x - inner.x + editor.scroll);
-				if (pressed && input.mouseClickCount == 2)
-					editor.SelectWord(_text, index);
-				else if (pressed && input.mouseClickCount > 2)
-					editor.SelectAll(_text);
-				else
-					editor.MoveTo(index, !pressed || (wasEditing && input.mouseModifiers.shift));
-			}
-
-			result = EditText(_context, editor, _text, _desc.maxLength);
-			if (!input.composition.empty() && _context.GetFocusId() == id)
-				result.changed |= editor.DeleteSelection(_text);    // 조합하는 글자가 선택을 대신한다
-		}
+			result = UpdateEditing(_context, id, _text, _desc.maxLength, pressed);
 		const bool editing = _context.GetFocusId() == id;
 
 		const BoxScope row(_context, { .width = _desc.width, .gap = theme.gap, .alignY = Align::Center });
@@ -503,11 +577,7 @@ namespace Reverie
 		const BoxScope content(_context, { .width = Size::Grow(), .height = Size::Grow(), .style = { .clip = true } });
 
 		if (editing)
-		{
-			EditView view = BuildEditView(_context, editor, _text, inner.w);
-			_context.SetCaretRect({ inner.x + view.caret - view.scroll, inner.y, CaretWidth, inner.h });
-			_context.SetBoxDrawing([view = std::move(view), font, theme](DrawList& _draw, const Rect& _rect) { DrawEditView(_draw, _rect, view, font, theme); });
-		}
+			AddEditingText(_context, id, _text);
 		if (_text.empty() && !(editing && !input.composition.empty()))
 			Text(_context, _desc.hint, theme.textDim);
 		else if (!editing)
