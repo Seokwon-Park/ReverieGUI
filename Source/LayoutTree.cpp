@@ -107,6 +107,7 @@ namespace Reverie
 		openStack.clear();
 		drawings.clear();
 		textBuffer.clear();
+		place = nullptr;
 
 		BoxDesc desc = _desc;
 		desc.width = Size::Fixed(_rect.w);
@@ -114,6 +115,13 @@ namespace Reverie
 		Open(_id, desc);
 		nodes[0].position[X] = _rect.x;
 		nodes[0].position[Y] = _rect.y;
+	}
+
+	void LayoutTree::BeginFloating(WidgetId _id, const BoxDesc& _desc, PlaceFunction _place)
+	{
+		Begin(_id, {}, {});
+		nodes[0].desc = _desc;
+		place = std::move(_place);
 	}
 
 	int LayoutTree::Append(Node&& _node)
@@ -193,6 +201,12 @@ namespace Reverie
 		WrapPass();
 		MeasurePass(Y);
 		GrowPass(Y);
+		if (place)
+		{
+			const Vec2 position = place({ nodes[0].size[X], nodes[0].size[Y] });
+			nodes[0].position[X] = position.x;
+			nodes[0].position[Y] = position.y;
+		}
 		PositionPass();
 	}
 

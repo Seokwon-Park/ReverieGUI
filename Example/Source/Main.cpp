@@ -1,6 +1,7 @@
 // 창과 DX11 디바이스를 만들고 ReverieGUI로 그린다.
 // 창, 디바이스, 스왑체인은 앱의 것이고 ReverieGUI는 받아서 쓰기만 한다.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -238,7 +239,9 @@ namespace
 		bool  lampOn = false;
 		bool  lightTheme = false;
 		bool  showLog = true;
+		bool  followLog = true;
 		int   count = 0;
+		int   lampColor = 0;
 		float brightness = 80.0f;
 		float rounding = 6.0f;
 		float position[3] = {};
@@ -257,7 +260,8 @@ namespace
 	{
 		using namespace Reverie;
 
-		constexpr Color LampOn = Color::FromBytes(255, 200, 90);
+		constexpr std::array<std::string_view, 4> LampNames = { "전구색", "주광색", "파란색", "분홍색" };
+		constexpr std::array<Color, 4> LampColors = { Color::FromBytes(255, 200, 90), Color::FromBytes(235, 242, 255), Color::FromBytes(90, 160, 255), Color::FromBytes(255, 130, 180) };
 		constexpr Color Bar = Color::FromBytes(90, 200, 130);
 		constexpr int   MaxCount = 10;
 
@@ -273,7 +277,7 @@ namespace
 		_context.EndLayout();
 
 		{
-			const WindowScope window(_context, "램프", { .rect = { 40, 40, 480, 460 }, .minSize = { 340, 160 }, .padding = Padding::All(20), .gap = 12 });
+			const WindowScope window(_context, "램프", { .rect = { 40, 12, 480, 520 }, .minSize = { 340, 160 }, .padding = Padding::All(20), .gap = 12 });
 
 			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 12, .alignY = Align::Center });
@@ -287,7 +291,7 @@ namespace
 						.height = Size::Fixed(28),
 						.style =
 						{
-							.background = _state.lampOn ? Mix(theme.panel, LampOn, _state.brightness / 100.0f) : Transparent,
+							.background = _state.lampOn ? Mix(theme.panel, LampColors[static_cast<std::size_t>(_state.lampColor)], _state.brightness / 100.0f) : Transparent,
 							.border = theme.border,
 							.borderThickness = 2,
 							.rounding = 14,
@@ -304,6 +308,8 @@ namespace
 
 			InputText(_context, "이름", _state.name, { .maxLength = 20 });
 			InputText(_context, "메모", _state.memo, { .hint = "여기를 눌러 입력하세요" });
+			if (Combo(_context, "램프 색", _state.lampColor, LampNames))
+				addLog("색을 " + std::string(LampNames[static_cast<std::size_t>(_state.lampColor)]) + "으로 바꿨습니다");
 			Slider(_context, "램프 밝기", _state.brightness, { .max = 100, .decimals = 0 });
 			Slider(_context, "모서리", _state.rounding, { .max = 16, .decimals = 1 });
 
@@ -333,6 +339,7 @@ namespace
 				}
 				if (Button(_context, "모두 지우기", Size::Grow()))
 					_state.count = 0;
+				Tooltip(_context, "초록 막대를 모두 지웁니다. 기록은 남습니다.");
 			}
 			{
 				const BoxScope bars(_context, { .width = Size::Grow(), .height = Size::Fixed(24), .gap = 6 });
@@ -345,19 +352,30 @@ namespace
 		if (_state.showLog)
 		{
 			const WindowScope window(_context, "기록 (" + std::to_string(_state.log.size()) + ")###Log", { .rect = { 440, 260, 360, 240 }, .open = &_state.showLog });
-			if (Button(_context, "비우기"))
-				_state.log.clear();
+			// 목록을 우클릭하면 메뉴가 열린다
+			if (_context.IsRightClicked(_context.GetId("List")))
+				_context.OpenPopup(_context.GetId("Menu"));
+			if (const PopupScope menu(_context, "Menu"); menu)
+			{
+				if (MenuItem(_context, "비우기", { .enabled = !_state.log.empty() }))
+					_state.log.clear();
+				if (MenuItem(_context, "새 기록 따라가기", { .checked = _state.followLog }))
+					_state.followLog = !_state.followLog;
+				Separator(_context);
+				if (MenuItem(_context, "창 닫기"))
+					_state.showLog = false;
+			}
 
-			// 창의 남은 자리를 채운다. 끝을 보고 있으면 새 기록을 따라간다.
+			// 창의 남은 자리를 채운다
 			const ScrollScope list(_context, "List",
 			{
 				.padding = Padding::All(8),
 				.gap = 2,
 				.style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding },
-				.stickToEnd = true,
+				.stickToEnd = _state.followLog,
 			});
 			if (_state.log.empty())
-				Text(_context, "버튼을 누르면 여기에 기록됩니다", theme.textDim);
+				TextWrapped(_context, "버튼을 누르면 여기에 기록됩니다. 우클릭하면 메뉴가 열립니다", theme.textDim);
 			for (const std::string& line : _state.log)
 				Text(_context, line);
 		}

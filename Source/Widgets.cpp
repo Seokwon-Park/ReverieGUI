@@ -25,14 +25,6 @@ namespace Reverie
 		constexpr float HandleHeight = 18.0f;
 		constexpr float HandleSlot = 12.0f;    // 손잡이가 차지하는 폭. 양옆 3픽셀은 홈과 떨어져 보이게 비운다
 
-		// 끄는 위젯은 밖으로 나가도 계속 움직이므로 눌린 색을 유지한다
-		Color GetFieldColor(const Theme& _theme, const ButtonState& _state)
-		{
-			if (_state.held)
-				return _theme.fieldHeld;
-			return _state.hovered ? _theme.fieldHovered : _theme.field;
-		}
-
 		// 홈을 따라 움직이는 손잡이. _id는 홈의 ID이고 _ratio는 지금 손잡이의 위치(0~1)다.
 		// 이번 프레임에 옮겼으면 새 위치를 돌려준다. ButtonBehavior를 먼저 불러야 한다.
 		std::optional<double> DragHandle(Context& _context, WidgetId _id, Direction _direction, float _handleLength, float _ratio)
@@ -313,15 +305,6 @@ namespace Reverie
 			return isWhole && std::isfinite(number) ? std::optional(number) : std::nullopt;    // "inf"와 "nan"도 읽히므로 거른다
 		}
 
-		void AddFieldLabel(Context& _context, std::string_view _label)
-		{
-			const std::string_view visible = GetVisiblePart(_label);
-			if (visible.empty())
-				return;
-			const BoxScope box(_context, { .width = Size::Fixed(_context.GetTheme().labelWidth), .style = { .clip = true } });
-			Text(_context, visible);
-		}
-
 		void DrawLabel(DrawList& _draw, Font& _font, const Theme& _theme, std::string_view _text, const Rect& _rect)
 		{
 			if (_text.empty())
@@ -426,7 +409,7 @@ namespace Reverie
 		// 안쪽 영역이 먼저 닫히므로 휠도 안쪽이 먼저 가져간다
 		InputState& input = context.input;
 		const std::optional<LayoutRect> bar = context.GetLayoutRect(barId);
-		const bool mouseOver = input.mouseInside && context.hoveredWindow == context.currentWindow
+		const bool mouseOver = context.IsMouseOnCurrentWindow()
 			&& (_last.visible.Contains(input.mousePosition) || (bar && bar->visible.Contains(input.mousePosition)));
 		if (mouseOver && input.mouseWheel != 0.0f)
 		{
@@ -438,8 +421,9 @@ namespace Reverie
 
 		// Tab으로 간 위젯이 가려져 있으면 보이는 만큼만 민다
 		const auto begin = context.focusOrder.begin() + static_cast<std::ptrdiff_t>(focusBegin);
-		if (!context.revealFocus || std::ranges::find(begin, context.focusOrder.end(), context.focusId, &Context::FocusEntry::id) == context.focusOrder.end())
-			return;
+		const auto focused = std::ranges::find(begin, context.focusOrder.end(), context.focusId, &Context::FocusEntry::id);
+		if (!context.revealFocus || focused == context.focusOrder.end() || focused->window != context.currentWindow)
+			return;    // 안에서 연 팝업에 있는 것은 이 영역과 상관없다
 		if (const std::optional<LayoutRect> target = context.GetLayoutRect(context.focusId))
 		{
 			const float margin = context.GetTheme().gap;

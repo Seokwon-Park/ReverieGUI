@@ -1,67 +1,17 @@
-#include <cstdint>
-#include <functional>
-#include <optional>
+#include <algorithm>
+#include <cstddef>
 #include <vector>
 
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestDesk.h"
 #include "TestFramework.h"
 
 using namespace Reverie;
+using Reverie::Test::Desk;
 
 namespace
 {
 	// 글꼴이 없어서 제목 줄과 버튼의 높이는 12다. 테두리가 1, 여백이 12라서 창의 내용은 왼쪽 위에서 (13, 25)에 시작한다.
-	struct Desk
-	{
-		Context               context;
-		Vec2                  display = { 800, 600 };
-		std::function<void()> draw;
-
-		void Frame()
-		{
-			context.BeginFrame(0.0f, display);
-			draw();
-			context.EndFrame();
-		}
-
-		void Move(float _x, float _y)
-		{
-			context.AddMousePosition({ _x, _y });
-			Frame();
-			Frame();
-		}
-
-		void Press(float _x, float _y)
-		{
-			Move(_x, _y);
-			context.AddMouseButton(MouseButton::Left, true);
-			Frame();
-		}
-
-		void Release()
-		{
-			context.AddMouseButton(MouseButton::Left, false);
-			Frame();
-		}
-
-		void Click(float _x, float _y)
-		{
-			Press(_x, _y);
-			Release();
-			Frame();
-		}
-
-		// 끄는 동안의 마지막 프레임까지 처리한다. 떼지는 않는다
-		void Drag(Vec2 _from, Vec2 _to)
-		{
-			Press(_from.x, _from.y);
-			context.AddMousePosition(_to);
-			Frame();
-		}
-
-		Rect Shown(WidgetId _id) const { return context.GetLayoutRect(_id).value_or(LayoutRect{}).rect; }
-	};
-
 	// 버튼이 하나씩 있는 창 두 개. B가 나중에 나타나서 앞에 있다.
 	struct TwoWindows : Desk
 	{

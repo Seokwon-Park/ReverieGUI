@@ -147,6 +147,8 @@ namespace Reverie
 			else if (const auto* focus = std::get_if<WindowFocusEvent>(&event))
 			{
 				input.windowFocused = focus->focused;
+				if (!focus->focused)
+					CloseAllPopups();
 			}
 			else
 			{
@@ -237,12 +239,14 @@ namespace Reverie
 		time += deltaTime;
 		ProcessInputQueue();
 		contentMoved = false;
+		UpdateMouseTarget();    // 지난 프레임의 focusOrder를 본다
 		focusSeen = false;
 		focusOrder.clear();
 		nextHotId = InvalidWidgetId;
 		activeSeen = false;
 		mouseCursor = MouseCursor::Arrow;
-		UpdateWindows();
+		lastWidgetId = InvalidWidgetId;
+		tooltipShown = false;
 
 		drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
 		drawData.lists.clear();   // 지난 프레임의 결과는 여기서 무효가 된다
@@ -253,6 +257,7 @@ namespace Reverie
 	{
 		RV_ASSERT(inFrame && "BeginFrame 없이 EndFrame을 불렀다");
 		RV_ASSERT(!inLayout && "EndLayout을 부르지 않은 BeginLayout이 있다");
+		RV_ASSERT(outerLayers.empty() && "창이나 팝업이 끝나기 전에 EndFrame을 불렀다");
 		RV_ASSERT(drawList.GetClipDepth() == 1 && "PopClipRect를 부르지 않은 PushClipRect가 있다");
 		RV_ASSERT(idStack.size() == 1 && "PopId를 부르지 않은 PushId가 있다");
 
@@ -265,6 +270,8 @@ namespace Reverie
 		// 뗀 프레임까지는 active를 유지해야 위젯이 클릭을 알 수 있으므로 여기서 푼다.
 		// 누르고 있는 위젯이 화면에서 사라졌을 때도 푼다.
 		UpdateFocus();
+		const bool stays = nextHotId == hotId && std::ranges::find(input.mouseDown, true) == input.mouseDown.end();
+		hotTime = stays ? hotTime + deltaTime : 0.0f;
 		hotId = nextHotId;
 		if (!activeSeen || !input.IsDown(MouseButton::Left))
 			activeId = InvalidWidgetId;
@@ -286,12 +293,20 @@ namespace Reverie
 			if (const WindowState& window = windows.at(id); window.lastFrame == frameCount)
 				addList(window.drawList);
 		}
+		CloseMissingPopups();
+		for (const PopupState& popup : popups)
+		{
+			if (const auto found = windows.find(popup.id); found != windows.end() && found->second.lastFrame == frameCount)
+				addList(found->second.drawList);
+		}
+		if (tooltipShown)
+			addList(windows.at(TooltipId).drawList);
 
 		if (const auto active = windows.find(activeWindow); active != windows.end() && active->second.lastFrame != frameCount)
 			activeWindow = InvalidWidgetId;    // 닫혔다
 
-		// 창이 열리거나 닫히거나 순서가 바뀌었다
-		if (FindWindowUnderMouse(frameCount) != hoveredWindow)
+		// 창이나 팝업이 열리거나 닫히거나 순서가 바뀌었다
+		if (FindMouseTarget(frameCount) != mouseTarget)
 			contentMoved = true;
 
 		// 이번 프레임에 처음 쓴 글자가 여기서 함께 나간다
@@ -311,13 +326,14 @@ namespace Reverie
 	{
 		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 위젯을 부를 수 있다");
 		RV_ASSERT(_id != InvalidWidgetId);
+		lastWidgetId = _id;
 
 		const bool pressed = input.IsPressed(MouseButton::Left);
 		const bool down = input.IsDown(MouseButton::Left);
 
 		// 클립에 가려진 부분은 눌리지 않는다.
 		// 앞의 창에 가려진 위젯도 마찬가지다.
-		const bool mouseOver = input.mouseInside && currentWindow == hoveredWindow
+		const bool mouseOver = IsMouseOnCurrentWindow()
 			&& _rect.Intersect(currentDrawList->GetClipRect()).Contains(input.mousePosition);
 
 		// 다른 곳에서 누른 채 끌고 들어온 마우스에는 반응하지 않는다
@@ -369,11 +385,15 @@ namespace Reverie
 
 	void Context::UpdateFocus()
 	{
-		if (input.IsPressed(MouseButton::Left) && activeId != focusId)
+		const auto current = std::ranges::find(focusOrder, focusId, &FocusEntry::id);
+
+		// 편집하는 중에 연 메뉴를 누르거나 닫아도 편집하던 칸은 그대로 남는다
+		const bool onPopup = std::ranges::find(popups, mouseTarget.window, &PopupState::id) != popups.end();
+		const bool keepsFocus = mouseTarget.blocked || (onPopup && current != focusOrder.end() && current->window != mouseTarget.window);
+		if (input.IsPressed(MouseButton::Left) && activeId != focusId && !keepsFocus)
 			SetFocus(InvalidWidgetId);
 
-		const auto current = std::ranges::find(focusOrder, focusId, &FocusEntry::id);
-		if (current != focusOrder.end() && !input.keyboard.empty())
+		if (current != focusOrder.end() && current->id == focusId && !input.keyboard.empty())
 		{
 			// Tab은 언제나 그 프레임의 마지막 이벤트다
 			const auto* key = std::get_if<KeyEvent>(&input.keyboard.back());
@@ -486,7 +506,7 @@ namespace Reverie
 	std::optional<Rect> Context::GetWindowRect(WidgetId _id) const
 	{
 		const auto found = windows.find(_id);
-		return found != windows.end() ? std::optional(found->second.rect) : std::nullopt;
+		return found != windows.end() && found->second.placed ? std::optional(found->second.rect) : std::nullopt;
 	}
 
 	void Context::SetWindowRect(WidgetId _id, const Rect& _rect)
@@ -505,61 +525,185 @@ namespace Reverie
 		activeWindow = _id;
 	}
 
-	WidgetId Context::FindWindowUnderMouse(std::uint64_t _frame) const
+	Context::MouseTarget Context::FindMouseTarget(std::uint64_t _frame) const
 	{
 		if (!input.mouseInside)
-			return InvalidWidgetId;
+			return {};
+		for (auto popup = popups.rbegin(); popup != popups.rend(); ++popup)
+		{
+			const auto window = windows.find(popup->id);
+			if (window != windows.end() && window->second.lastFrame == _frame && window->second.hitRect.Contains(input.mousePosition))
+				return { .window = popup->id };
+		}
+		if (!popups.empty())
+			return { .blocked = true };
+
 		for (auto id = windowOrder.rbegin(); id != windowOrder.rend(); ++id)
 		{
 			const WindowState& window = windows.at(*id);
 			if (window.lastFrame == _frame && window.hitRect.Contains(input.mousePosition))
-				return *id;
+				return { .window = *id };
 		}
-		return InvalidWidgetId;
+		return {};
 	}
 
-	void Context::UpdateWindows()
+	void Context::UpdateMouseTarget()
 	{
+		// Esc는 맨 위의 팝업을 닫는 데 쓰고 뒤의 위젯에는 전하지 않는다. 팝업 안에서 편집하는 중이면 편집부터 끝낸다.
+		if (!popups.empty() && !input.keyboard.empty())
+		{
+			const auto* key = std::get_if<KeyEvent>(&input.keyboard.back());
+			const auto focus = std::ranges::find(focusOrder, focusId, &FocusEntry::id);
+			if (key != nullptr && key->key == Key::Escape && (focus == focusOrder.end() || focus->window != popups.back().id))
+			{
+				popups.pop_back();
+				input.keyboard.pop_back();
+			}
+		}
+
 		// 사용자가 보고 누른 것은 지난 프레임의 화면이다
-		hoveredWindow = FindWindowUnderMouse(frameCount - 1);
-		if (std::ranges::find(input.mousePressed, true) != input.mousePressed.end())
+		mouseTarget = FindMouseTarget(frameCount - 1);
+		if (std::ranges::find(input.mousePressed, true) == input.mousePressed.end())
+			return;
+
+		// 누른 팝업의 자식을 닫는다. 팝업 밖을 눌렀으면 모두 닫는다.
+		const auto pressed = std::ranges::find(popups, mouseTarget.window, &PopupState::id);
+		const auto firstClosed = pressed != popups.end() ? pressed + 1 : popups.begin();
+		const bool onPopup = pressed != popups.end();
+		if (firstClosed != popups.end())
+		{
+			popups.erase(firstClosed, popups.end());
+			if (input.IsPressed(MouseButton::Left))
+				mouseTarget = { .blocked = true };                // 닫기만 한다. 연 버튼을 다시 눌러도 또 열리지 않는다
+			else
+				mouseTarget = FindMouseTarget(frameCount - 1);    // 다른 곳을 우클릭하면 바로 그곳의 메뉴를 열 수 있다
+		}
+
+		if (!onPopup && !mouseTarget.blocked)
 		{
 			activeWindow = InvalidWidgetId;
-			RaiseWindow(hoveredWindow);
+			RaiseWindow(mouseTarget.window);
+		}
+		if (input.IsPressed(MouseButton::Right))
+		{
+			rightPressPosition = input.mousePosition;
+			rightPressTarget = mouseTarget;
 		}
 	}
 
-	Context::WindowState& Context::BeginWindow(WidgetId _id, const Rect& _initialRect)
+	// 층의 레이아웃은 부른 쪽이 시작한다
+	Context::WindowState& Context::BeginLayer(WidgetId _id)
 	{
-		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 창을 만들 수 있다");
-		RV_ASSERT(!inLayout && "창은 다른 창이나 BeginLayout 밖에서 만든다");
-
+		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 창과 팝업을 만들 수 있다");
 		WindowState& window = windows[_id];
-		RV_ASSERT(window.lastFrame != frameCount && "ID가 같은 창이 두 개 있다. 제목에 ##을 붙여 구별한다");
-		if (!window.placed)
-		{
-			window.rect = _initialRect;
-			window.placed = true;
-		}
-		if (window.lastFrame == 0 || window.lastFrame + 1 != frameCount)
-		{
-			if (window.lastFrame == 0)
-				windowOrder.push_back(_id);
-			RaiseWindow(_id);
-		}
+		RV_ASSERT(window.lastFrame != frameCount && "ID가 같은 창이나 팝업이 두 개 있다. 이름에 ##을 붙여 구별한다");
 		window.lastFrame = frameCount;
 		window.drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
 
+		outerLayers.push_back({ std::move(layout), inLayout, currentWindow, currentDrawList });
+		if (spareLayouts.empty())
+			spareLayouts.push_back(std::make_unique<LayoutTree>());
+		layout = std::move(spareLayouts.back());
+		spareLayouts.pop_back();
+		inLayout = false;
 		currentWindow = _id;
 		currentDrawList = &window.drawList;
 		return window;
 	}
 
-	void Context::EndWindow()
+	void Context::EndLayer()
 	{
 		RV_ASSERT(currentDrawList->GetClipDepth() == 1 && "PopClipRect를 부르지 않은 PushClipRect가 있다");
-		currentWindow = InvalidWidgetId;
-		currentDrawList = &drawList;
+		SavedLayer& outer = outerLayers.back();
+		spareLayouts.push_back(std::move(layout));
+		layout = std::move(outer.layout);
+		inLayout = outer.inLayout;
+		currentWindow = outer.window;
+		currentDrawList = outer.drawList;
+		outerLayers.pop_back();
+	}
+
+	Context::WindowState& Context::BeginWindow(WidgetId _id, const Rect& _initialRect)
+	{
+		RV_ASSERT(!inLayout && "창은 다른 창이나 BeginLayout 밖에서 만든다");
+
+		WindowState& window = windows[_id];
+		if (!window.placed)
+		{
+			window.rect = _initialRect;
+			window.placed = true;
+		}
+		if (window.lastFrame == 0 || window.lastFrame + 1 < frameCount)
+		{
+			if (window.lastFrame == 0)
+				windowOrder.push_back(_id);
+			RaiseWindow(_id);
+		}
+		return BeginLayer(_id);
+	}
+
+	void Context::BeginFloating(WidgetId _id, const BoxDesc& _root, std::function<Vec2(Vec2)> _place)
+	{
+		BeginLayer(_id);
+		inLayout = true;
+		idStack.push_back(_id);
+		layout->BeginFloating(_id, _root, std::move(_place));
+	}
+
+	void Context::EndFloating()
+	{
+		EndLayout();
+		WindowState& window = windows.at(currentWindow);
+		const Rect rect = nextLayoutRects.at(currentWindow).rect;
+		if (rect != window.shown && currentWindow != TooltipId)    // 툴팁은 마우스를 받지 않는다
+			contentMoved = true;
+		window.shown = window.hitRect = rect;
+		EndLayer();
+	}
+
+	// ---------------------------------------------------------------- 팝업
+
+	void Context::OpenPopup(WidgetId _id)
+	{
+		OpenPopup(_id, { input.mousePosition.x, input.mousePosition.y, 0.0f, 0.0f });
+	}
+
+	void Context::OpenPopup(WidgetId _id, const Rect& _anchor)
+	{
+		RV_ASSERT(_id != InvalidWidgetId && _id != currentWindow);
+		const auto parent = std::ranges::find(popups, currentWindow, &PopupState::id);
+		popups.erase(parent != popups.end() ? parent + 1 : popups.begin(), popups.end());
+		popups.push_back({ _id, _anchor, frameCount });
+	}
+
+	void Context::ClosePopup(WidgetId _id)
+	{
+		popups.erase(std::ranges::find(popups, _id, &PopupState::id), popups.end());
+	}
+
+	bool Context::IsPopupOpen(WidgetId _id) const
+	{
+		return std::ranges::find(popups, _id, &PopupState::id) != popups.end();
+	}
+
+	// 팝업을 연 위젯이 사라지면 팝업도 불리지 않는다. 그대로 두면 보이지 않는 팝업이 입력을 막는다.
+	void Context::CloseMissingPopups()
+	{
+		const auto isMissing = [this](const PopupState& _popup)
+		{
+			const auto window = windows.find(_popup.id);
+			const bool called = window != windows.end() && window->second.lastFrame == frameCount;
+			return !called && _popup.openedFrame != frameCount;    // 이미 지나간 자리의 팝업을 방금 열었으면 다음 프레임에 불린다
+		};
+		popups.erase(std::ranges::find_if(popups, isMissing), popups.end());
+	}
+
+	bool Context::IsRightClicked(WidgetId _id) const
+	{
+		if (!input.IsReleased(MouseButton::Right) || !IsMouseOnCurrentWindow() || rightPressTarget != mouseTarget)
+			return false;
+		const auto found = layoutRects.find(_id);
+		return found != layoutRects.end() && found->second.visible.Contains(input.mousePosition) && found->second.visible.Contains(rightPressPosition);
 	}
 
 	// ---------------------------------------------------------------- 그리기

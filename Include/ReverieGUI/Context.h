@@ -163,8 +163,25 @@ namespace Reverie
 		[[nodiscard]] std::optional<Rect> GetWindowRect(WidgetId _id) const;
 		void SetWindowRect(WidgetId _id, const Rect& _rect);
 		void RaiseWindow(WidgetId _id);    // 맨 앞으로 가져온다. 누르거나 새로 열면 저절로 온다
-		[[nodiscard]] WidgetId GetHoveredWindow() const { return hoveredWindow; }   // 마우스 아래의 맨 앞 창
+		[[nodiscard]] WidgetId GetHoveredWindow() const { return mouseTarget.window; }   // 마우스 아래의 맨 앞 창이나 팝업
 		[[nodiscard]] WidgetId GetActiveWindow() const { return activeWindow; }     // 마지막으로 누르거나 연 창. 창 밖을 누르면 없다
+
+		// 팝업. 그리는 것은 PopupScope이고 _id는 그 자리에서 GetId("이름")으로 얻은 값이다.
+		// _anchor의 아래에 열고, 자리가 모자라면 위에 연다. 주지 않으면 마우스 위치에 연다.
+		// 팝업 안에서 열면 그 팝업의 자식이 되어 함께 떠 있고, 밖에서 열면 떠 있던 것을 모두 닫는다.
+		// 바깥을 누르거나, Esc를 누르거나, 앱의 창이 포커스를 잃거나, PopupScope를 부르지 않은 프레임이 있으면 저절로 닫힌다.
+		// 닫으려고 바깥을 왼쪽 버튼으로 누른 것은 뒤의 위젯에 전해지지 않는다.
+		void OpenPopup(WidgetId _id);
+		void OpenPopup(WidgetId _id, const Rect& _anchor);
+		void ClosePopup(WidgetId _id);    // 자식도 함께 닫는다
+		void CloseAllPopups() { popups.clear(); }
+		[[nodiscard]] bool IsPopupOpen(WidgetId _id) const;
+
+		// 레이아웃에 놓인 위젯 안에서 오른쪽 버튼을 누르고 뗐다. 우클릭 메뉴를 열 때 쓴다.
+		[[nodiscard]] bool IsRightClicked(WidgetId _id) const;
+
+		// 바로 앞에서 부른 위젯. Tooltip처럼 앞의 위젯에 덧붙이는 것이 쓴다.
+		[[nodiscard]] WidgetId GetLastWidgetId() const { return lastWidgetId; }
 
 		// 마우스 커서의 모양. 매 프레임 화살표로 돌아가므로 원하는 동안 계속 부른다.
 		void SetMouseCursor(MouseCursor _cursor) { mouseCursor = _cursor; }
@@ -193,6 +210,10 @@ namespace Reverie
 	private:
 		friend class ScrollScope;    // 휠을 쓰고 안쪽 위젯의 포커스를 살핀다
 		friend class WindowScope;    // 창을 옮기고 크기를 바꾼다
+		friend class PopupScope;
+		friend void Tooltip(Context& _context, std::string_view _text);
+
+		static constexpr WidgetId TooltipId = HashId("##ReverieTooltip", InvalidWidgetId);
 
 		struct WindowState
 		{
@@ -210,10 +231,41 @@ namespace Reverie
 			WidgetId window = InvalidWidgetId;
 		};
 
+		struct PopupState
+		{
+			WidgetId      id = InvalidWidgetId;
+			Rect          anchor;
+			std::uint64_t openedFrame = 0;
+		};
+
+		struct MouseTarget
+		{
+			WidgetId window = InvalidWidgetId;    // 마우스 아래의 창이나 팝업. 없으면 바탕이다
+			bool     blocked = false;             // 팝업이 떠 있어서 그 밖의 것은 반응하지 않는다
+
+			[[nodiscard]] bool operator==(const MouseTarget&) const = default;
+		};
+
+		// 창, 팝업, 툴팁은 저마다 레이아웃과 DrawList를 가진 층이다.
+		// 레이아웃 중간에 시작해도 되고, 끝나면 하던 것으로 돌아간다.
+		struct SavedLayer
+		{
+			std::unique_ptr<LayoutTree> layout;
+			bool                        inLayout = false;
+			WidgetId                    window = InvalidWidgetId;
+			DrawList*                   drawList = nullptr;
+		};
+
+		WindowState& BeginLayer(WidgetId _id);
+		void         EndLayer();
 		WindowState& BeginWindow(WidgetId _id, const Rect& _initialRect);
-		void         EndWindow();
-		[[nodiscard]] WidgetId FindWindowUnderMouse(std::uint64_t _frame) const;    // 그 프레임에 있던 창 중에서 찾는다
-		void UpdateWindows();
+		void         BeginFloating(WidgetId _id, const BoxDesc& _root, std::function<Vec2(Vec2)> _place);    // 크기를 내용에 맞춘다
+		void         EndFloating();
+
+		[[nodiscard]] MouseTarget FindMouseTarget(std::uint64_t _frame) const;    // 그 프레임에 있던 것 중에서 찾는다
+		[[nodiscard]] bool        IsMouseOnCurrentWindow() const { return input.mouseInside && !mouseTarget.blocked && mouseTarget.window == currentWindow; }
+		void UpdateMouseTarget();
+		void CloseMissingPopups();
 
 		void ProcessInputQueue();
 		void UpdateClickCount();
@@ -255,7 +307,9 @@ namespace Reverie
 		Font*                      defaultFont = nullptr;   // atlas가 소유한다
 		Theme                      theme;
 
-		std::unique_ptr<LayoutTree>              layout;
+		std::unique_ptr<LayoutTree>              layout;            // 지금 층의 것
+		std::vector<SavedLayer>                  outerLayers;       // 바깥에서 안으로
+		std::vector<std::unique_ptr<LayoutTree>> spareLayouts;      // 메모리를 다시 쓴다
 		bool                                     inLayout = false;
 		std::unordered_map<WidgetId, LayoutRect> layoutRects;       // 마지막으로 끝난 프레임
 		std::unordered_map<WidgetId, LayoutRect> nextLayoutRects;   // 이번 프레임에 모으는 중
@@ -271,11 +325,18 @@ namespace Reverie
 
 		std::unordered_map<WidgetId, WindowState> windows;                             // 닫힌 창도 위치를 기억한다
 		std::vector<WidgetId>                     windowOrder;                         // 뒤에서 앞으로
-		WidgetId                                  currentWindow = InvalidWidgetId;     // 지금 WindowScope 안이면 그 창
-		WidgetId                                  hoveredWindow = InvalidWidgetId;
+		std::vector<PopupState>                   popups;                              // 떠 있는 것. 부모에서 자식으로
+		WidgetId                                  currentWindow = InvalidWidgetId;     // 지금 창이나 팝업 안이면 그 ID
+		MouseTarget                               mouseTarget;
 		WidgetId                                  activeWindow = InvalidWidgetId;
 		Rect                                      windowGrab;                          // 끌기 시작할 때의 위치
 		MouseCursor                               mouseCursor = MouseCursor::Arrow;
+
+		WidgetId    lastWidgetId = InvalidWidgetId;
+		float       hotTime = 0.0f;         // hotId가 바뀌거나 무언가 누른 뒤로 지난 시간
+		bool        tooltipShown = false;
+		Vec2        rightPressPosition;
+		MouseTarget rightPressTarget;
 
 		DrawList  drawList;                         // 창이 아닌 것
 		DrawList* currentDrawList = &drawList;

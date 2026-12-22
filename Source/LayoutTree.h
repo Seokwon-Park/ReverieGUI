@@ -55,6 +55,11 @@ namespace Reverie
 		// 비우고 뿌리 상자를 연다. 뿌리의 크기는 _desc가 아니라 _rect가 정한다.
 		void Begin(WidgetId _id, const Rect& _rect, const BoxDesc& _desc);
 
+		// 뿌리의 크기를 _desc가 정한다. 크기가 정해지면 _place가 그 크기를 받아 왼쪽 위의 위치를 돌려준다.
+		// 팝업처럼 크기를 알아야 놓을 곳을 정할 수 있는 것에 쓴다.
+		using PlaceFunction = std::function<Vec2(Vec2)>;
+		void BeginFloating(WidgetId _id, const BoxDesc& _desc, PlaceFunction _place);
+
 		void Open(WidgetId _id, const BoxDesc& _desc);
 		void Close();
 		void AddText(Font& _font, std::string_view _text, Color _color, bool _wrap);
@@ -82,6 +87,7 @@ namespace Reverie
 			return std::string_view(textBuffer).substr(_node.textBegin, _node.textLength);
 		}
 
+		PlaceFunction place;    // 비어 있으면 Begin이 정한 위치를 쓴다
 		std::vector<Node> nodes;
 		std::vector<int>  openStack;
 		std::vector<DrawFunction> drawings;   // 쓰는 상자가 적어서 노드에 넣지 않는다

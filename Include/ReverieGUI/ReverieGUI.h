@@ -14,3 +14,4 @@
 #include "ReverieGUI/Context.h"
 #include "ReverieGUI/Widgets.h"
 #include "ReverieGUI/Window.h"
+#include "ReverieGUI/Popup.h"

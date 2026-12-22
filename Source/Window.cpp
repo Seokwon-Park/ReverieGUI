@@ -152,7 +152,7 @@ namespace Reverie
 		if (resizable)
 			HandleResize();    // 안쪽 위젯보다 나중에 불러야 테두리가 위에 있다
 		context.EndLayout();
-		context.EndWindow();
+		context.EndLayer();
 	}
 
 	void WindowScope::AddTitleBar(std::string_view _title, float _height, bool* _open)
