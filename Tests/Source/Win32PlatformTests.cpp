@@ -87,6 +87,30 @@ TEST(Win32, WheelAddsUpInSteps)
 	CHECK(test.Frame().mouseWheel == 0.0f);
 }
 
+TEST(Win32, CursorFollowsWidget)
+{
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	const auto frame = [&](MouseCursor _cursor)
+	{
+		test.context.BeginFrame(0.0f, { 200, 200 });
+		test.context.SetMouseCursor(_cursor);
+		test.context.EndFrame();
+		test.platform.Update(test.window);
+	};
+	const LPARAM client = MAKELPARAM(HTCLIENT, WM_MOUSEMOVE);
+	test.context.AddMousePosition({ 10, 10 });
+
+	frame(MouseCursor::ResizeDiagonalDown);     // 메시지 없이도 바뀐다
+	CHECK(GetCursor() == LoadCursorW(nullptr, IDC_SIZENWSE));
+	CHECK(test.platform.HandleMessage(test.window, WM_SETCURSOR, 0, client) == 1);
+	CHECK(!test.platform.HandleMessage(test.window, WM_SETCURSOR, 0, MAKELPARAM(HTCAPTION, WM_MOUSEMOVE)));
+
+	frame(MouseCursor::Arrow);
+	CHECK(GetCursor() == nullptr);              // 이 테스트의 창 클래스에는 커서가 없다
+	CHECK(!test.platform.HandleMessage(test.window, WM_SETCURSOR, 0, client));
+}
+
 TEST(Win32, DoubleClickMessageCountsAsPress)
 {
 	TestWindow test;

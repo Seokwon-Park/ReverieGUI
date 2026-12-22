@@ -10,6 +10,17 @@
 
 namespace Reverie
 {
+	// 위젯이 바라는 마우스 커서의 모양. 백엔드가 운영체제의 커서로 바꾼다.
+	enum class MouseCursor : std::uint8_t
+	{
+		Arrow,
+		Text,
+		ResizeHorizontal,
+		ResizeVertical,
+		ResizeDiagonalDown,   // 왼쪽 위와 오른쪽 아래를 잇는 화살표
+		ResizeDiagonalUp      // 왼쪽 아래와 오른쪽 위를 잇는 화살표
+	};
+
 	enum class MouseButton : std::uint8_t
 	{
 		Left,

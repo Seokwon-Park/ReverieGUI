@@ -13,6 +13,7 @@
 #include "ReverieGUI/Core.h"
 #include "LayoutTree.h"
 #include "TextEditor.h"
+#include "WidgetStyle.h"
 
 namespace Reverie
 {
@@ -24,27 +25,12 @@ namespace Reverie
 		constexpr float HandleHeight = 18.0f;
 		constexpr float HandleSlot = 12.0f;    // 손잡이가 차지하는 폭. 양옆 3픽셀은 홈과 떨어져 보이게 비운다
 
-		// 누른 채 밖으로 나가면 떼도 클릭이 아니므로 눌린 색을 풀어 알려 준다
-		Color GetButtonColor(const Theme& _theme, const ButtonState& _state)
-		{
-			if (_state.held && _state.hovered)
-				return _theme.controlHeld;
-			return _state.held || _state.hovered ? _theme.controlHovered : _theme.control;
-		}
-
 		// 끄는 위젯은 밖으로 나가도 계속 움직이므로 눌린 색을 유지한다
 		Color GetFieldColor(const Theme& _theme, const ButtonState& _state)
 		{
 			if (_state.held)
 				return _theme.fieldHeld;
 			return _state.hovered ? _theme.fieldHovered : _theme.field;
-		}
-
-		// 글자가 있는 위젯은 모두 높이가 같다
-		float GetControlHeight(const Context& _context)
-		{
-			const Font* font = _context.GetDefaultFont();
-			return (font != nullptr ? font->GetHeight() : 0.0f) + _context.GetTheme().paddingY * 2.0f;
 		}
 
 		// 홈을 따라 움직이는 손잡이. _id는 홈의 ID이고 _ratio는 지금 손잡이의 위치(0~1)다.
@@ -440,7 +426,8 @@ namespace Reverie
 		// 안쪽 영역이 먼저 닫히므로 휠도 안쪽이 먼저 가져간다
 		InputState& input = context.input;
 		const std::optional<LayoutRect> bar = context.GetLayoutRect(barId);
-		const bool mouseOver = input.mouseInside && (_last.visible.Contains(input.mousePosition) || (bar && bar->visible.Contains(input.mousePosition)));
+		const bool mouseOver = input.mouseInside && context.hoveredWindow == context.currentWindow
+			&& (_last.visible.Contains(input.mousePosition) || (bar && bar->visible.Contains(input.mousePosition)));
 		if (mouseOver && input.mouseWheel != 0.0f)
 		{
 			const Font* font = context.GetDefaultFont();
@@ -451,7 +438,7 @@ namespace Reverie
 
 		// Tab으로 간 위젯이 가려져 있으면 보이는 만큼만 민다
 		const auto begin = context.focusOrder.begin() + static_cast<std::ptrdiff_t>(focusBegin);
-		if (!context.revealFocus || std::find(begin, context.focusOrder.end(), context.focusId) == context.focusOrder.end())
+		if (!context.revealFocus || std::ranges::find(begin, context.focusOrder.end(), context.focusId, &Context::FocusEntry::id) == context.focusOrder.end())
 			return;
 		if (const std::optional<LayoutRect> target = context.GetLayoutRect(context.focusId))
 		{
@@ -654,6 +641,8 @@ namespace Reverie
 			}
 		}
 		const bool editing = _context.GetFocusId() == id;
+		if (state.hovered || state.held)
+			_context.SetMouseCursor(editing ? MouseCursor::Text : MouseCursor::ResizeHorizontal);
 
 		const BoxScope row(_context, { .width = _desc.width, .gap = theme.gap, .alignY = Align::Center });
 		AddFieldLabel(_context, _label);
@@ -686,6 +675,8 @@ namespace Reverie
 		if (_context.FocusBehavior(id))
 			result = UpdateEditing(_context, id, _text, _desc.maxLength, pressed);
 		const bool editing = _context.GetFocusId() == id;
+		if (state.hovered || state.held)
+			_context.SetMouseCursor(MouseCursor::Text);
 
 		const BoxScope row(_context, { .width = _desc.width, .gap = theme.gap, .alignY = Align::Center });
 		AddFieldLabel(_context, _label);

@@ -28,6 +28,10 @@ namespace Reverie
 		Color fieldHovered = Color::FromBytes(50, 54, 69);
 		Color fieldHeld = Color::FromBytes(62, 68, 92);
 
+		// 창의 제목 줄
+		Color titleBar = Color::FromBytes(46, 50, 64);
+		Color titleBarActive = Color::FromBytes(58, 66, 104);     // 마지막으로 누른 창
+
 		float rounding = 6.0f;
 		float paddingX = 8.0f;       // 위젯 테두리와 글자 사이
 		float paddingY = 6.0f;
@@ -53,6 +57,8 @@ namespace Reverie
 			theme.field = Color::FromBytes(226, 229, 236);
 			theme.fieldHovered = Color::FromBytes(212, 217, 228);
 			theme.fieldHeld = Color::FromBytes(196, 204, 230);
+			theme.titleBar = Color::FromBytes(232, 235, 242);
+			theme.titleBarActive = Color::FromBytes(200, 209, 244);
 			return theme;
 		}
 	};

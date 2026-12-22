@@ -132,6 +132,7 @@ namespace
 	{
 		bool  lampOn = false;
 		bool  lightTheme = false;
+		bool  showLog = true;
 		int   count = 0;
 		float brightness = 80.0f;
 		float rounding = 6.0f;
@@ -161,21 +162,18 @@ namespace
 		theme = _state.lightTheme ? Theme::Light() : Theme::Dark();
 		theme.rounding = _state.rounding;
 
-		_context.BeginLayout("Demo", _context.GetDisplayRect(), { .padding = Padding::All(40), .style = { .background = theme.background } });
+		// 창 밖에 그린 것은 모든 창의 아래에 깔린다
+		_context.BeginLayout("Background", _context.GetDisplayRect(), { .padding = Padding::All(16), .alignY = Align::End, .style = { .background = theme.background } });
+		Text(_context, "제목 줄을 끌면 움직이고 테두리를 끌면 크기가 바뀝니다", theme.textDim);
+		_context.EndLayout();
+
 		{
-			// 창이 충분히 크면 내용만큼, 작으면 창 높이까지만 커지고 안쪽이 스크롤된다
-			const ScrollScope panel(_context, "Panel",
-			{
-				.width = Size::Grow(1, 0, 480),
-				.height = Size::Fit(0, std::max(0.0f, _context.GetDisplaySize().y - 80.0f)),
-				.padding = Padding::All(24),
-				.gap = 12,
-				.style = { .background = theme.panel, .border = theme.border, .borderThickness = 2, .rounding = 12 },
-			});
+			const WindowScope window(_context, "램프", { .rect = { 40, 40, 480, 460 }, .minSize = { 340, 160 }, .padding = Padding::All(20), .gap = 12 });
 
 			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 12, .alignY = Align::Center });
 				Checkbox(_context, "밝은 테마", _state.lightTheme);
+				Checkbox(_context, "기록", _state.showLog);
 				Spacer(_context);
 				{
 					const BoxScope lamp(_context,
@@ -236,24 +234,28 @@ namespace
 				for (int i = 0; i < _state.count; ++i)
 					const BoxScope bar(_context, { .width = Size::Grow(1, 0, 24), .height = Size::Grow(), .style = { .background = Bar, .rounding = 3 } });
 			}
-			{
-				// 스크롤 안의 스크롤. 끝을 보고 있으면 새 기록을 따라간다.
-				const ScrollScope log(_context, "Log",
-				{
-					.height = Size::Fixed(110),
-					.padding = Padding::All(8),
-					.gap = 2,
-					.style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding },
-					.stickToEnd = true,
-				});
-				if (_state.log.empty())
-					Text(_context, "버튼을 누르면 여기에 기록됩니다", theme.textDim);
-				for (const std::string& line : _state.log)
-					Text(_context, line);
-			}
 			TextWrapped(_context, "이름을 바꾸면 위의 버튼도 바뀝니다. 위치 칸은 좌우로 끌거나 더블클릭해 숫자를 치면 바뀝니다.", theme.textDim);
 		}
-		_context.EndLayout();
+
+		if (_state.showLog)
+		{
+			const WindowScope window(_context, "기록 (" + std::to_string(_state.log.size()) + ")###Log", { .rect = { 440, 260, 360, 240 }, .open = &_state.showLog });
+			if (Button(_context, "비우기"))
+				_state.log.clear();
+
+			// 창의 남은 자리를 채운다. 끝을 보고 있으면 새 기록을 따라간다.
+			const ScrollScope list(_context, "List",
+			{
+				.padding = Padding::All(8),
+				.gap = 2,
+				.style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding },
+				.stickToEnd = true,
+			});
+			if (_state.log.empty())
+				Text(_context, "버튼을 누르면 여기에 기록됩니다", theme.textDim);
+			for (const std::string& line : _state.log)
+				Text(_context, line);
+		}
 	}
 }
 

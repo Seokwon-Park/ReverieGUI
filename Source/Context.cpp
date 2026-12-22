@@ -73,7 +73,7 @@ namespace Reverie
 	//   누름 -> 뗌      같은 프레임이면 눌린 적이 없는 것처럼 보인다
 	//   이동 -> 누름    위젯은 한 프레임 먼저 hot이 되어야 눌린다
 	//   누름 -> 이동    누른 위치가 아니라 옮긴 위치에서 누른 것이 된다
-	//   스크롤 -> 누름  마우스 아래의 위젯이 바뀌었으므로 이동과 같다
+	//   스크롤 -> 누름  마우스 아래의 위젯이 바뀌었으므로 이동과 같다. 창이 열리거나 움직였을 때도 그렇다
 	//   누름 <-> 글자   누르면 포커스가 옮겨 가므로 글자가 엉뚱한 위젯에 들어간다
 	//   Tab, Enter, Esc 뒤의 글자도 포커스가 옮겨 간 다음에 처리한다
 	void Context::ProcessInputQueue()
@@ -120,7 +120,7 @@ namespace Reverie
 					continue;   // 이미 그 상태다
 				if (input.mousePressed[slot] || input.mouseReleased[slot] || (moved && button->down) || typed)
 					break;
-				if (button->down && scrollMoved && !pressWaited)
+				if (button->down && contentMoved && !pressWaited)
 				{
 					pressWaited = true;    // 매 프레임 움직이는 영역에서도 한 번만 미룬다
 					break;
@@ -236,11 +236,13 @@ namespace Reverie
 
 		time += deltaTime;
 		ProcessInputQueue();
-		scrollMoved = false;
+		contentMoved = false;
 		focusSeen = false;
 		focusOrder.clear();
 		nextHotId = InvalidWidgetId;
 		activeSeen = false;
+		mouseCursor = MouseCursor::Arrow;
+		UpdateWindows();
 
 		drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
 		drawData.lists.clear();   // 지난 프레임의 결과는 여기서 무효가 된다
@@ -268,10 +270,29 @@ namespace Reverie
 			activeId = InvalidWidgetId;
 
 		drawData.displaySize = displaySize;
-		drawData.totalVertices = static_cast<std::uint32_t>(drawList.GetVertices().size());
-		drawData.totalIndices = static_cast<std::uint32_t>(drawList.GetIndices().size());
-		if (!drawList.IsEmpty())
-			drawData.lists.push_back(&drawList);
+		drawData.totalVertices = 0;
+		drawData.totalIndices = 0;
+		const auto addList = [this](const DrawList& _list)
+		{
+			if (_list.IsEmpty())
+				return;
+			drawData.totalVertices += static_cast<std::uint32_t>(_list.GetVertices().size());
+			drawData.totalIndices += static_cast<std::uint32_t>(_list.GetIndices().size());
+			drawData.lists.push_back(&_list);
+		};
+		addList(drawList);
+		for (const WidgetId id : windowOrder)
+		{
+			if (const WindowState& window = windows.at(id); window.lastFrame == frameCount)
+				addList(window.drawList);
+		}
+
+		if (const auto active = windows.find(activeWindow); active != windows.end() && active->second.lastFrame != frameCount)
+			activeWindow = InvalidWidgetId;    // 닫혔다
+
+		// 창이 열리거나 닫히거나 순서가 바뀌었다
+		if (FindWindowUnderMouse(frameCount) != hoveredWindow)
+			contentMoved = true;
 
 		// 이번 프레임에 처음 쓴 글자가 여기서 함께 나간다
 		atlas->CollectRequests(drawData.textureRequests);
@@ -294,8 +315,10 @@ namespace Reverie
 		const bool pressed = input.IsPressed(MouseButton::Left);
 		const bool down = input.IsDown(MouseButton::Left);
 
-		// 클립에 가려진 부분은 눌리지 않는다
-		const bool mouseOver = input.mouseInside && _rect.Intersect(drawList.GetClipRect()).Contains(input.mousePosition);
+		// 클립에 가려진 부분은 눌리지 않는다.
+		// 앞의 창에 가려진 위젯도 마찬가지다.
+		const bool mouseOver = input.mouseInside && currentWindow == hoveredWindow
+			&& _rect.Intersect(currentDrawList->GetClipRect()).Contains(input.mousePosition);
 
 		// 다른 곳에서 누른 채 끌고 들어온 마우스에는 반응하지 않는다
 		const bool available = activeId == _id || (activeId == InvalidWidgetId && (!down || pressed));
@@ -337,7 +360,7 @@ namespace Reverie
 	bool Context::FocusBehavior(WidgetId _id)
 	{
 		RV_ASSERT(inFrame && _id != InvalidWidgetId);
-		focusOrder.push_back(_id);
+		focusOrder.push_back({ _id, currentWindow });
 		if (focusId != _id)
 			return false;
 		focusSeen = true;
@@ -349,16 +372,22 @@ namespace Reverie
 		if (input.IsPressed(MouseButton::Left) && activeId != focusId)
 			SetFocus(InvalidWidgetId);
 
-		const auto current = std::find(focusOrder.begin(), focusOrder.end(), focusId);
+		const auto current = std::ranges::find(focusOrder, focusId, &FocusEntry::id);
 		if (current != focusOrder.end() && !input.keyboard.empty())
 		{
 			// Tab은 언제나 그 프레임의 마지막 이벤트다
 			const auto* key = std::get_if<KeyEvent>(&input.keyboard.back());
 			if (key != nullptr && key->key == Key::Tab && !key->modifiers.ctrl && !key->modifiers.alt)
 			{
+				// 한 바퀴를 돌면 자기 자신이 나오므로 반드시 멈춘다
 				const std::size_t count = focusOrder.size();
-				const std::size_t index = static_cast<std::size_t>(current - focusOrder.begin());
-				SetFocus(focusOrder[(index + (key->modifiers.shift ? count - 1 : 1)) % count]);
+				const std::size_t step = key->modifiers.shift ? count - 1 : 1;
+				const WidgetId window = current->window;
+				std::size_t index = static_cast<std::size_t>(current - focusOrder.begin());
+				do
+					index = (index + step) % count;
+				while (focusOrder[index].window != window);
+				SetFocus(focusOrder[index].id);
 			}
 		}
 
@@ -388,13 +417,13 @@ namespace Reverie
 		RV_ASSERT(layout->GetDepth() == 1 && "CloseBox를 부르지 않은 OpenBox가 있다");
 
 		layout->Compute();
-		layout->Draw(drawList);
+		layout->Draw(*currentDrawList);
 		for (const LayoutTree::Node& node : layout->GetNodes())
 		{
 			if (node.scrolls)
 			{
 				ScrollState& state = scrolls[node.id];
-				scrollMoved |= state.shown != node.scroll;
+				contentMoved |= state.shown != node.scroll;
 				state = { node.scroll, node.scroll };
 			}
 			if (node.id == InvalidWidgetId)
@@ -452,12 +481,93 @@ namespace Reverie
 		return ButtonBehavior(_id, found != layoutRects.end() ? found->second.visible : Rect{});
 	}
 
+	// ---------------------------------------------------------------- 창
+
+	std::optional<Rect> Context::GetWindowRect(WidgetId _id) const
+	{
+		const auto found = windows.find(_id);
+		return found != windows.end() ? std::optional(found->second.rect) : std::nullopt;
+	}
+
+	void Context::SetWindowRect(WidgetId _id, const Rect& _rect)
+	{
+		WindowState& window = windows[_id];
+		window.rect = _rect;
+		window.placed = true;
+	}
+
+	void Context::RaiseWindow(WidgetId _id)
+	{
+		const auto found = std::ranges::find(windowOrder, _id);
+		if (found == windowOrder.end())
+			return;    // 아직 한 번도 열지 않았다. 열면 맨 앞에 나타난다
+		std::rotate(found, found + 1, windowOrder.end());
+		activeWindow = _id;
+	}
+
+	WidgetId Context::FindWindowUnderMouse(std::uint64_t _frame) const
+	{
+		if (!input.mouseInside)
+			return InvalidWidgetId;
+		for (auto id = windowOrder.rbegin(); id != windowOrder.rend(); ++id)
+		{
+			const WindowState& window = windows.at(*id);
+			if (window.lastFrame == _frame && window.hitRect.Contains(input.mousePosition))
+				return *id;
+		}
+		return InvalidWidgetId;
+	}
+
+	void Context::UpdateWindows()
+	{
+		// 사용자가 보고 누른 것은 지난 프레임의 화면이다
+		hoveredWindow = FindWindowUnderMouse(frameCount - 1);
+		if (std::ranges::find(input.mousePressed, true) != input.mousePressed.end())
+		{
+			activeWindow = InvalidWidgetId;
+			RaiseWindow(hoveredWindow);
+		}
+	}
+
+	Context::WindowState& Context::BeginWindow(WidgetId _id, const Rect& _initialRect)
+	{
+		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 창을 만들 수 있다");
+		RV_ASSERT(!inLayout && "창은 다른 창이나 BeginLayout 밖에서 만든다");
+
+		WindowState& window = windows[_id];
+		RV_ASSERT(window.lastFrame != frameCount && "ID가 같은 창이 두 개 있다. 제목에 ##을 붙여 구별한다");
+		if (!window.placed)
+		{
+			window.rect = _initialRect;
+			window.placed = true;
+		}
+		if (window.lastFrame == 0 || window.lastFrame + 1 != frameCount)
+		{
+			if (window.lastFrame == 0)
+				windowOrder.push_back(_id);
+			RaiseWindow(_id);
+		}
+		window.lastFrame = frameCount;
+		window.drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
+
+		currentWindow = _id;
+		currentDrawList = &window.drawList;
+		return window;
+	}
+
+	void Context::EndWindow()
+	{
+		RV_ASSERT(currentDrawList->GetClipDepth() == 1 && "PopClipRect를 부르지 않은 PushClipRect가 있다");
+		currentWindow = InvalidWidgetId;
+		currentDrawList = &drawList;
+	}
+
 	// ---------------------------------------------------------------- 그리기
 
 	DrawList& Context::GetDrawList()
 	{
 		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 그릴 수 있다");
-		return drawList;
+		return *currentDrawList;
 	}
 
 	const DrawData& Context::GetDrawData() const

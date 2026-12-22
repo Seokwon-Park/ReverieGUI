@@ -13,3 +13,4 @@
 #include "ReverieGUI/Theme.h"
 #include "ReverieGUI/Context.h"
 #include "ReverieGUI/Widgets.h"
+#include "ReverieGUI/Window.h"

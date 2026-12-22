@@ -93,6 +93,7 @@ namespace Reverie
 		void EndFrame();
 
 		// 그리기. GetDrawList는 프레임 안에서, GetDrawData는 EndFrame 뒤에 부른다.
+		// WindowScope 안에서는 그 창의 것을, 밖에서는 모든 창의 아래에 깔리는 것을 준다.
 		[[nodiscard]] DrawList&       GetDrawList();
 		[[nodiscard]] const DrawData& GetDrawData() const;
 
@@ -114,6 +115,7 @@ namespace Reverie
 		[[nodiscard]] WidgetId GetFocusId() const { return focusId; }
 
 		// 키보드를 받는 위젯이 매 프레임 부른다. 포커스가 있으면 true. 부른 순서가 Tab 순서다.
+		// Tab은 같은 창 안에서만 돈다.
 		[[nodiscard]] bool FocusBehavior(WidgetId _id);
 
 		// 글자를 입력받는 중이면 true. 앱은 이때 키보드 단축키를 처리하지 않는 것이 좋다.
@@ -156,6 +158,18 @@ namespace Reverie
 		[[nodiscard]] float GetScroll(WidgetId _id) const;
 		void SetScroll(WidgetId _id, float _offset) { scrolls[_id].offset = _offset; }
 
+		// 창. 만드는 것은 WindowScope이고 _id는 그 자리에서 GetId("제목")으로 얻은 값이다.
+		// 위치와 크기는 창을 닫았다 열어도 남아 있다. 앱을 끌 때 GetWindowRect를 저장했다가 켤 때 SetWindowRect로 되돌린다.
+		[[nodiscard]] std::optional<Rect> GetWindowRect(WidgetId _id) const;
+		void SetWindowRect(WidgetId _id, const Rect& _rect);
+		void RaiseWindow(WidgetId _id);    // 맨 앞으로 가져온다. 누르거나 새로 열면 저절로 온다
+		[[nodiscard]] WidgetId GetHoveredWindow() const { return hoveredWindow; }   // 마우스 아래의 맨 앞 창
+		[[nodiscard]] WidgetId GetActiveWindow() const { return activeWindow; }     // 마지막으로 누르거나 연 창. 창 밖을 누르면 없다
+
+		// 마우스 커서의 모양. 매 프레임 화살표로 돌아가므로 원하는 동안 계속 부른다.
+		void SetMouseCursor(MouseCursor _cursor) { mouseCursor = _cursor; }
+		[[nodiscard]] MouseCursor GetMouseCursor() const { return mouseCursor; }
+
 		// 레이아웃에 놓인 위젯용. 지난 프레임의 위치로 판정하므로 처음 나타난 프레임에는 반응하지 않는다.
 		[[nodiscard]] ButtonState ButtonBehavior(WidgetId _id);
 
@@ -178,6 +192,28 @@ namespace Reverie
 
 	private:
 		friend class ScrollScope;    // 휠을 쓰고 안쪽 위젯의 포커스를 살핀다
+		friend class WindowScope;    // 창을 옮기고 크기를 바꾼다
+
+		struct WindowState
+		{
+			Rect          rect;                 // 사용자가 정한 위치
+			Rect          shown;                // 화면 밖으로 나가지 않게 당긴 위치
+			Rect          hitRect;              // 크기를 바꾸는 바깥쪽 테두리까지 포함한다
+			bool          placed = false;       // rect가 정해졌다
+			std::uint64_t lastFrame = 0;        // 마지막으로 불린 프레임
+			DrawList      drawList;
+		};
+
+		struct FocusEntry
+		{
+			WidgetId id = InvalidWidgetId;
+			WidgetId window = InvalidWidgetId;
+		};
+
+		WindowState& BeginWindow(WidgetId _id, const Rect& _initialRect);
+		void         EndWindow();
+		[[nodiscard]] WidgetId FindWindowUnderMouse(std::uint64_t _frame) const;    // 그 프레임에 있던 창 중에서 찾는다
+		void UpdateWindows();
 
 		void ProcessInputQueue();
 		void UpdateClickCount();
@@ -209,7 +245,7 @@ namespace Reverie
 		bool                        focusSeen = false;    // focus 위젯이 이번 프레임에도 불렸는지
 		bool                        focusIsNew = false;   // 막 정해져서 위젯이 아직 없을 수 있다
 		bool                        revealFocus = false;  // 클릭이 아닌 방법으로 옮겨 가서 화면 밖에 있을 수 있다
-		std::vector<WidgetId>       focusOrder;           // 이번 프레임에 불린 순서
+		std::vector<FocusEntry>     focusOrder;           // 이번 프레임에 불린 순서
 		Rect                        caretRect;
 		std::unique_ptr<TextEditor> textEditor;           // 포커스는 하나뿐이라 편집 상태도 하나면 된다
 		ClipboardAccess             clipboard;
@@ -230,10 +266,19 @@ namespace Reverie
 			float shown = 0.0f;    // 지난 레이아웃이 실제로 민 거리
 		};
 		std::unordered_map<WidgetId, ScrollState> scrolls;
-		bool                                      scrollMoved = false;    // 지난 프레임에 내용이 움직여서 hotId가 낡았다
+		bool                                      contentMoved = false;   // 지난 프레임에 스크롤이나 창이 움직여서 hotId가 낡았다
 		bool                                      pressWaited = false;    // 그 때문에 누름을 한 번 미뤘다
 
-		DrawList drawList;
-		DrawData drawData;
+		std::unordered_map<WidgetId, WindowState> windows;                             // 닫힌 창도 위치를 기억한다
+		std::vector<WidgetId>                     windowOrder;                         // 뒤에서 앞으로
+		WidgetId                                  currentWindow = InvalidWidgetId;     // 지금 WindowScope 안이면 그 창
+		WidgetId                                  hoveredWindow = InvalidWidgetId;
+		WidgetId                                  activeWindow = InvalidWidgetId;
+		Rect                                      windowGrab;                          // 끌기 시작할 때의 위치
+		MouseCursor                               mouseCursor = MouseCursor::Arrow;
+
+		DrawList  drawList;                         // 창이 아닌 것
+		DrawList* currentDrawList = &drawList;
+		DrawData  drawData;
 	};
 }

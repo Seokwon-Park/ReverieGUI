@@ -190,6 +190,13 @@ namespace Reverie
 			context.AddMouseWheel(static_cast<float>(GET_WHEEL_DELTA_WPARAM(_wParam)) / WHEEL_DELTA);
 			break;
 
+		// 마우스가 움직일 때마다 온다. 화살표일 때는 앱이 정한 커서를 그대로 둔다.
+		case WM_SETCURSOR:
+			if (LOWORD(_lParam) != HTCLIENT || context.GetMouseCursor() == MouseCursor::Arrow)
+				break;
+			ApplyCursor(_window);
+			return TRUE;
+
 		case WM_KEYDOWN:
 			if (const std::optional<Key> key = ToKey(_wParam))
 				context.AddKey(*key, GetModifiers());
@@ -254,6 +261,14 @@ namespace Reverie
 	{
 		window = _window;
 
+		// 누르고 있거나 마우스가 가만히 있으면 WM_SETCURSOR가 오지 않으므로 바뀔 때 직접 바꾼다
+		if (context.GetMouseCursor() != shownCursor)
+		{
+			shownCursor = context.GetMouseCursor();
+			if (context.GetInput().mouseInside)
+				ApplyCursor(_window);
+		}
+
 		// 앱이 포커스를 옮겼으면 조합하던 글자가 다른 위젯에 들어가지 않게 버린다
 		if (composing && context.GetFocusId() != composingId)
 			EndComposition(_window, false);
@@ -291,6 +306,21 @@ namespace Reverie
 			trackingLeave = false;
 			TrackLeave(_window);
 		}
+	}
+
+	void Win32Platform::ApplyCursor(HWND__* _window) const
+	{
+		LPCWSTR name = nullptr;
+		switch (context.GetMouseCursor())
+		{
+		case MouseCursor::Arrow: break;
+		case MouseCursor::Text: name = IDC_IBEAM; break;
+		case MouseCursor::ResizeHorizontal: name = IDC_SIZEWE; break;
+		case MouseCursor::ResizeVertical: name = IDC_SIZENS; break;
+		case MouseCursor::ResizeDiagonalDown: name = IDC_SIZENWSE; break;
+		case MouseCursor::ResizeDiagonalUp: name = IDC_SIZENESW; break;
+		}
+		SetCursor(name != nullptr ? LoadCursorW(nullptr, name) : reinterpret_cast<HCURSOR>(GetClassLongPtrW(_window, GCLP_HCURSOR)));
 	}
 
 	void Win32Platform::TrackLeave(HWND__* _window)
