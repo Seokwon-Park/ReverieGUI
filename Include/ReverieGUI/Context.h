@@ -1,18 +1,23 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "ReverieGUI/DrawList.h"
 #include "ReverieGUI/Font.h"
 #include "ReverieGUI/Input.h"
+#include "ReverieGUI/Layout.h"
 #include "ReverieGUI/Types.h"
 #include "ReverieGUI/WidgetId.h"
 
 namespace Reverie
 {
+	class LayoutTree;
+
 	// 누를 수 있는 위젯의 이번 프레임 상태
 	struct ButtonState
 	{
@@ -75,6 +80,32 @@ namespace Reverie
 		// 나중에 부른 위젯이 위에 있는 것으로 본다. 그리는 순서와 같다.
 		[[nodiscard]] ButtonState ButtonBehavior(WidgetId _id, const Rect& _rect);
 
+		// 자동 레이아웃. BeginLayout과 EndLayout 사이에 상자와 위젯을 선언하면 EndLayout이
+		// 크기와 위치를 계산해서 그린다. _rect는 전체가 쓸 자리이고 _root는 맨 바깥 상자다.
+		// 위젯은 부르는 시점에 자기 위치를 모르므로 지난 프레임의 위치로 입력을 판정한다.
+		//
+		//   context.BeginLayout("Tools", { 0, 0, 300, 600 }, { .direction = Direction::Column, .gap = 4 });
+		//   if (Button(context, "Save")) { ... }
+		//   context.EndLayout();
+		//
+		// 겹쳐 부를 수 없다. 사이에 GetDrawList로 직접 그린 것은 레이아웃보다 아래에 깔린다.
+		// _name은 ID 범위도 되므로 서로 다른 레이아웃에서는 같은 라벨을 써도 된다.
+		void BeginLayout(std::string_view _name, const Rect& _rect, const BoxDesc& _root = {});
+		void EndLayout();
+
+		// _id를 준 상자는 GetLayoutRect로 위치를 알 수 있다. 짝을 맞추려면 BoxScope를 쓰는 것이 편하다.
+		void OpenBox(const BoxDesc& _desc, WidgetId _id = InvalidWidgetId);
+		void CloseBox();
+
+		// 기본 글꼴의 글자. _wrap이면 남은 폭을 모두 쓰고 넘치는 글자는 다음 줄로 보낸다.
+		void AddTextBox(std::string_view _text, Color _color, bool _wrap = false);
+
+		// 마지막으로 끝난 프레임에서의 위치. 그 프레임에 없던 상자는 값이 없다.
+		[[nodiscard]] std::optional<LayoutRect> GetLayoutRect(WidgetId _id) const;
+
+		// 레이아웃에 놓인 위젯용. 지난 프레임의 위치로 판정하므로 처음 나타난 프레임에는 반응하지 않는다.
+		[[nodiscard]] ButtonState ButtonBehavior(WidgetId _id);
+
 		// 상태 조회
 		[[nodiscard]] const InputState& GetInput() const { return input; }
 		[[nodiscard]] WidgetId      GetHotId() const { return hotId; }         // 마우스 아래의 위젯
@@ -105,6 +136,11 @@ namespace Reverie
 
 		std::unique_ptr<FontAtlas> atlas;
 		Font*                      defaultFont = nullptr;   // atlas가 소유한다
+
+		std::unique_ptr<LayoutTree>              layout;
+		bool                                     inLayout = false;
+		std::unordered_map<WidgetId, LayoutRect> layoutRects;       // 마지막으로 끝난 프레임
+		std::unordered_map<WidgetId, LayoutRect> nextLayoutRects;   // 이번 프레임에 모으는 중
 
 		DrawList drawList;
 		DrawData drawData;

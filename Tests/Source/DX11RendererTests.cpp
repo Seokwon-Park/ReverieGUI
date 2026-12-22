@@ -17,7 +17,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
-	constexpr UINT Size = 64;
+	constexpr UINT TargetSize = 64;
 
 	struct Target
 	{
@@ -26,7 +26,7 @@ namespace
 		ComPtr<ID3D11Texture2D>        texture;
 		ComPtr<ID3D11Texture2D>        staging;
 		ComPtr<ID3D11RenderTargetView> view;
-		std::vector<Color>             pixels = std::vector<Color>(Size * Size);
+		std::vector<Color>             pixels = std::vector<Color>(TargetSize * TargetSize);
 
 		bool Create()
 		{
@@ -34,7 +34,7 @@ namespace
 				return false;
 
 			D3D11_TEXTURE2D_DESC desc = {};
-			desc.Width = desc.Height = Size;
+			desc.Width = desc.Height = TargetSize;
 			desc.MipLevels = desc.ArraySize = 1;
 			desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 			desc.SampleDesc.Count = 1;
@@ -62,19 +62,19 @@ namespace
 			D3D11_MAPPED_SUBRESOURCE mapped = {};
 			if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
 				return false;
-			for (UINT y = 0; y < Size; ++y)
-				std::memcpy(&pixels[y * Size], static_cast<const std::uint8_t*>(mapped.pData) + y * mapped.RowPitch, Size * sizeof(Color));
+			for (UINT y = 0; y < TargetSize; ++y)
+				std::memcpy(&pixels[y * TargetSize], static_cast<const std::uint8_t*>(mapped.pData) + y * mapped.RowPitch, TargetSize * sizeof(Color));
 			context->Unmap(staging.Get(), 0);
 			return true;
 		}
 
-		Color At(int _x, int _y) const { return pixels[static_cast<std::size_t>(_y) * Size + _x]; }
+		Color At(int _x, int _y) const { return pixels[static_cast<std::size_t>(_y) * TargetSize + _x]; }
 	};
 
 	template<typename Func>
 	bool DrawFrame(Target& _target, DX11Renderer& _renderer, Context& _context, Func _draw)
 	{
-		_context.BeginFrame(0.0f, { static_cast<float>(Size), static_cast<float>(Size) });
+		_context.BeginFrame(0.0f, { static_cast<float>(TargetSize), static_cast<float>(TargetSize) });
 		_draw(_context.GetDrawList());
 		_context.EndFrame();
 		return _target.Render(_renderer, _context.GetDrawData());
@@ -95,9 +95,9 @@ TEST(DX11, RectCoversExactPixels)
 	REQUIRE(DrawFrame(target, renderer, context, [](DrawList& _list) { _list.AddRectFilled({ 10, 20, 30, 8 }, Orange); }));
 
 	int wrong = 0;
-	for (int y = 0; y < static_cast<int>(Size); ++y)
+	for (int y = 0; y < static_cast<int>(TargetSize); ++y)
 	{
-		for (int x = 0; x < static_cast<int>(Size); ++x)
+		for (int x = 0; x < static_cast<int>(TargetSize); ++x)
 		{
 			const bool inside = x >= 10 && x < 40 && y >= 20 && y < 28;
 			wrong += !(target.At(x, y) == (inside ? Orange : Black));
@@ -209,8 +209,8 @@ TEST(DX11, TextCoversExactPixels)
 	const auto countWrong = [&](auto _isInside)
 	{
 		int wrong = 0;
-		for (int y = 0; y < static_cast<int>(Size); ++y)
-			for (int x = 0; x < static_cast<int>(Size); ++x)
+		for (int y = 0; y < static_cast<int>(TargetSize); ++y)
+			for (int x = 0; x < static_cast<int>(TargetSize); ++x)
 				wrong += !(target.At(x, y) == (_isInside(x, y) ? Orange : Black));
 		return wrong;
 	};

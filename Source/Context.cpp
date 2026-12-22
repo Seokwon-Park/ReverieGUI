@@ -5,12 +5,14 @@
 #include <variant>
 
 #include "FontAtlas.h"
+#include "LayoutTree.h"
 #include "ReverieGUI/Core.h"
 
 namespace Reverie
 {
 	Context::Context()
 		: atlas(std::make_unique<FontAtlas>())
+		, layout(std::make_unique<LayoutTree>())
 	{
 	}
 
@@ -129,11 +131,15 @@ namespace Reverie
 	void Context::EndFrame()
 	{
 		RV_ASSERT(inFrame && "BeginFrame 없이 EndFrame을 불렀다");
+		RV_ASSERT(!inLayout && "EndLayout을 부르지 않은 BeginLayout이 있다");
 		RV_ASSERT(drawList.GetClipDepth() == 1 && "PopClipRect를 부르지 않은 PushClipRect가 있다");
 		RV_ASSERT(idStack.size() == 1 && "PopId를 부르지 않은 PushId가 있다");
 
 		inFrame = false;
+		inLayout = false;
 		idStack.resize(1);
+		layoutRects.swap(nextLayoutRects);
+		nextLayoutRects.clear();
 
 		// 뗀 프레임까지는 active를 유지해야 위젯이 클릭을 알 수 있으므로 여기서 푼다.
 		// 누르고 있는 위젯이 화면에서 사라졌을 때도 푼다.
@@ -191,6 +197,71 @@ namespace Reverie
 			state.clicked = mouseOver && input.IsReleased(MouseButton::Left);
 		}
 		return state;
+	}
+
+	// ---------------------------------------------------------------- 레이아웃
+
+	void Context::BeginLayout(std::string_view _name, const Rect& _rect, const BoxDesc& _root)
+	{
+		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 레이아웃을 쓸 수 있다");
+		RV_ASSERT(!inLayout && "BeginLayout은 겹쳐 부를 수 없다");
+
+		inLayout = true;
+		PushId(_name);
+		layout->Begin(idStack.back(), _rect, _root);
+	}
+
+	void Context::EndLayout()
+	{
+		RV_ASSERT(inLayout && "BeginLayout 없이 EndLayout을 불렀다");
+		if (!inLayout)
+			return;
+		RV_ASSERT(layout->GetDepth() == 1 && "CloseBox를 부르지 않은 OpenBox가 있다");
+
+		layout->Compute();
+		layout->Draw(drawList);
+		for (const LayoutTree::Node& node : layout->GetNodes())
+		{
+			if (node.id == InvalidWidgetId)
+				continue;
+			[[maybe_unused]] const bool added = nextLayoutRects.emplace(node.id, node.result).second;
+			RV_ASSERT(added && "ID가 같은 위젯이 두 개 있다. 라벨에 ##을 붙이거나 PushId로 구별한다");
+		}
+		PopId();
+		inLayout = false;
+	}
+
+	void Context::OpenBox(const BoxDesc& _desc, WidgetId _id)
+	{
+		RV_ASSERT(inLayout && "BeginLayout과 EndLayout 사이에서만 상자를 만들 수 있다");
+		if (inLayout)
+			layout->Open(_id, _desc);
+	}
+
+	void Context::CloseBox()
+	{
+		RV_ASSERT(inLayout);
+		if (inLayout)
+			layout->Close();
+	}
+
+	void Context::AddTextBox(std::string_view _text, Color _color, bool _wrap)
+	{
+		RV_ASSERT(inLayout && "BeginLayout과 EndLayout 사이에서만 글자를 넣을 수 있다");
+		if (inLayout && defaultFont != nullptr)
+			layout->AddText(*defaultFont, _text, _color, _wrap);
+	}
+
+	std::optional<LayoutRect> Context::GetLayoutRect(WidgetId _id) const
+	{
+		const auto found = layoutRects.find(_id);
+		return found != layoutRects.end() ? std::optional(found->second) : std::nullopt;
+	}
+
+	ButtonState Context::ButtonBehavior(WidgetId _id)
+	{
+		const auto found = layoutRects.find(_id);
+		return ButtonBehavior(_id, found != layoutRects.end() ? found->second.visible : Rect{});
 	}
 
 	// ---------------------------------------------------------------- 그리기

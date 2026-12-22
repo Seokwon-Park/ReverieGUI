@@ -81,4 +81,5 @@ namespace Reverie
 
 	inline constexpr Color White = Color::FromBytes(255, 255, 255);
 	inline constexpr Color Black = Color::FromBytes(0, 0, 0);
+	inline constexpr Color Transparent = Color::FromBytes(0, 0, 0, 0);
 }

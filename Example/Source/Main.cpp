@@ -132,43 +132,63 @@ namespace
 
 	void DrawDemo(Reverie::Context& _context, DemoState& _state)
 	{
-		using Reverie::Color;
-		using Reverie::Rect;
+		using namespace Reverie;
 
-		constexpr Color Panel = Color::FromBytes(38, 41, 52);
+		constexpr Color Background = Color::FromBytes(38, 41, 52);
 		constexpr Color Border = Color::FromBytes(70, 76, 96);
 		constexpr Color LampOn = Color::FromBytes(240, 190, 90);
 		constexpr Color Bar = Color::FromBytes(90, 200, 130);
-		constexpr Color Text = Color::FromBytes(235, 238, 245);
+		constexpr Color Dim = Color::FromBytes(160, 167, 184);
 		constexpr int   MaxCount = 10;
 
-		Reverie::DrawList& draw = _context.GetDrawList();
-		const Rect panel = { 40, 40, 360, 200 };
-		draw.AddRectFilled(panel, Panel, 12.0f);
-		draw.AddRect(panel, Border, 12.0f, 2.0f);
-
-		// 누를 때마다 오른쪽 램프가 켜지고 꺼진다
-		// ### 뒤가 ID라서 보이는 글자가 바뀌어도 같은 버튼이다
-		if (Reverie::Button(_context, _state.lampOn ? "램프 끄기###Lamp" : "램프 켜기###Lamp", { 64, 64, 140, 40 }))
-			_state.lampOn = !_state.lampOn;
-		const Rect lamp = { 228, 64, 40, 40 };
-		if (_state.lampOn)
-			draw.AddRectFilled(lamp, LampOn, 20.0f);
-		draw.AddRect(lamp, Border, 20.0f, 2.0f);
-
-		// 하나씩 늘리고 줄인다
-		if (Reverie::Button(_context, "추가", { 64, 124, 64, 40 }))
-			_state.count = std::min(_state.count + 1, MaxCount);
-		if (Reverie::Button(_context, "제거", { 140, 124, 64, 40 }))
-			_state.count = std::max(_state.count - 1, 0);
-		for (int i = 0; i < _state.count; ++i)
-			draw.AddRectFilled({ 228.0f + 15.0f * static_cast<float>(i), 124, 10, 40 }, Bar, 3.0f);
-
-		if (Reverie::Font* font = _context.GetDefaultFont())
+		// 좌표를 적는 곳은 여기뿐이다. 창 크기를 바꾸면 안쪽이 따라 바뀐다.
+		const Vec2 display = _context.GetDisplaySize();
+		const Rect area = { 40, 40, std::clamp(display.x - 80.0f, 0.0f, 480.0f), std::max(0.0f, display.y - 80.0f) };
+		_context.BeginLayout("Demo", area, { .direction = Direction::Column });
 		{
-			const std::string text = "막대 " + std::to_string(_state.count) + "개 / 최대 " + std::to_string(MaxCount) + "개";
-			draw.AddText(*font, { 64, 188 }, Text, text);
+			const BoxScope panel(_context,
+			{
+				.width = Size::Grow(),
+				.direction = Direction::Column,
+				.padding = Padding::All(24),
+				.gap = 16,
+				.style = { .background = Background, .border = Border, .borderThickness = 2, .rounding = 12 },
+			});
+
+			{
+				const BoxScope row(_context, { .width = Size::Grow(), .gap = 12, .alignY = Align::Center });
+				Text(_context, "막대 " + std::to_string(_state.count) + "개 / 최대 " + std::to_string(MaxCount) + "개");
+				Spacer(_context);
+				{
+					const BoxScope lamp(_context,
+					{
+						.width = Size::Fixed(28),
+						.height = Size::Fixed(28),
+						.style = { .background = _state.lampOn ? LampOn : Transparent, .border = Border, .borderThickness = 2, .rounding = 14 },
+					});
+				}
+				// ### 뒤가 ID라서 보이는 글자가 바뀌어도 같은 버튼이다
+				if (Button(_context, _state.lampOn ? "램프 끄기###Lamp" : "램프 켜기###Lamp"))
+					_state.lampOn = !_state.lampOn;
+			}
+			{
+				// 글자 길이와 상관없이 폭이 같은 버튼 세 개
+				const BoxScope row(_context, { .width = Size::Grow(), .gap = 8 });
+				if (Button(_context, "추가", Size::Grow()))
+					_state.count = std::min(_state.count + 1, MaxCount);
+				if (Button(_context, "제거", Size::Grow()))
+					_state.count = std::max(_state.count - 1, 0);
+				if (Button(_context, "모두 지우기", Size::Grow()))
+					_state.count = 0;
+			}
+			{
+				const BoxScope bars(_context, { .width = Size::Grow(), .height = Size::Fixed(32), .gap = 6 });
+				for (int i = 0; i < _state.count; ++i)
+					const BoxScope bar(_context, { .width = Size::Grow(1, 0, 24), .height = Size::Grow(), .style = { .background = Bar, .rounding = 3 } });
+			}
+			TextWrapped(_context, "창 폭을 바꾸면 버튼 세 개는 같은 폭으로 늘고 줄고, 이 설명은 폭에 맞춰 줄이 바뀝니다.", Dim);
 		}
+		_context.EndLayout();
 	}
 }
 

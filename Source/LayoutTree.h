@@ -1,0 +1,81 @@
+#pragma once
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "ReverieGUI/Layout.h"
+#include "ReverieGUI/WidgetId.h"
+
+namespace Reverie
+{
+	class DrawList;
+	class Font;
+
+	// 상자를 선언만 받아 두었다가 한꺼번에 크기와 위치를 계산하고 그린다.
+	//
+	// 노드는 부모가 자식보다 앞에 오도록 배열에 쌓인다.
+	// 그래서 뒤에서부터 훑으면 자식이 먼저, 앞에서부터 훑으면 부모가 먼저 처리된다.
+	class LayoutTree
+	{
+	public:
+		struct Node
+		{
+			WidgetId id = InvalidWidgetId;
+			BoxDesc  desc;
+
+			int parent = -1;
+			int firstChild = -1;
+			int lastChild = -1;
+			int next = -1;
+			int childCount = 0;
+
+			// 글자 노드만 쓴다. 글자는 textBuffer 안에 있다.
+			Font*       font = nullptr;
+			std::size_t textBegin = 0;
+			std::size_t textLength = 0;
+			Color       textColor;
+			bool        wrap = false;
+
+			// 계산 결과. [0]은 가로, [1]은 세로
+			float      size[2] = {};
+			float      minSize[2] = {};    // Grow가 이보다 작아지지 않는다
+			float      position[2] = {};
+			Rect       bounds;             // 넘친 자식까지 포함한 범위
+			LayoutRect result;
+		};
+
+		// 비우고 뿌리 상자를 연다. 뿌리의 크기는 _desc가 아니라 _rect가 정한다.
+		void Begin(WidgetId _id, const Rect& _rect, const BoxDesc& _desc);
+
+		void Open(WidgetId _id, const BoxDesc& _desc);
+		void Close();
+		void AddText(Font& _font, std::string_view _text, Color _color, bool _wrap);
+
+		void Compute();
+		void Draw(DrawList& _drawList);   // LayoutRect::visible도 여기서 정해진다
+
+		[[nodiscard]] std::size_t              GetDepth() const { return openStack.size(); }   // 1이면 뿌리만 열려 있다
+		[[nodiscard]] const std::vector<Node>& GetNodes() const { return nodes; }
+
+	private:
+		int  Append(Node&& _node);
+		void MeasurePass(int _axis);
+		void GrowPass(int _axis);
+		void ShareSpace(const Node& _parent, int _axis);
+		void WrapPass();
+		void PositionPass();
+		void DrawNode(int _index, DrawList& _drawList);
+
+		[[nodiscard]] std::string_view GetText(const Node& _node) const
+		{
+			return std::string_view(textBuffer).substr(_node.textBegin, _node.textLength);
+		}
+
+		std::vector<Node> nodes;
+		std::vector<int>  openStack;
+		std::vector<int>  growers;       // ShareSpace의 임시 목록
+		std::string       textBuffer;    // 모든 글자를 이어 둔 것. 프레임마다 메모리를 다시 잡지 않는다
+		std::string       wrapped;       // WrapPass의 임시 버퍼
+	};
+}

@@ -9,5 +9,6 @@
 #include "ReverieGUI/DrawList.h"
 #include "ReverieGUI/Input.h"
 #include "ReverieGUI/WidgetId.h"
+#include "ReverieGUI/Layout.h"
 #include "ReverieGUI/Context.h"
 #include "ReverieGUI/Widgets.h"
