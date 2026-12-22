@@ -1,0 +1,6 @@
+#pragma once
+
+// 공개 API 전체를 한 번에 include한다
+#include "ReverieGUI/Core.h"
+#include "ReverieGUI/Types.h"
+#include "ReverieGUI/Context.h"
