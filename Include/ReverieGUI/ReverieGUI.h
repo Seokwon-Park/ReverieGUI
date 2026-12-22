@@ -5,4 +5,7 @@
 #include "ReverieGUI/Types.h"
 #include "ReverieGUI/Texture.h"
 #include "ReverieGUI/DrawList.h"
+#include "ReverieGUI/Input.h"
+#include "ReverieGUI/WidgetId.h"
 #include "ReverieGUI/Context.h"
+#include "ReverieGUI/Widgets.h"

@@ -1,5 +1,6 @@
 // 창과 DX11 디바이스를 만들고 ReverieGUI로 그린다.
 // 창, 디바이스, 스왑체인은 앱의 것이고 ReverieGUI는 받아서 쓰기만 한다.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 
@@ -10,6 +11,7 @@
 
 #include <ReverieDX11.h>
 #include <ReverieGUI/ReverieGUI.h>
+#include <ReverieWin32.h>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -20,6 +22,9 @@ namespace
 {
 	LRESULT CALLBACK WindowProc(HWND _window, UINT _message, WPARAM _wParam, LPARAM _lParam)
 	{
+		if (auto* platform = reinterpret_cast<Reverie::Win32Platform*>(GetWindowLongPtrW(_window, GWLP_USERDATA)))
+			platform->HandleMessage(_window, _message, _wParam, _lParam);
+
 		if (_message == WM_DESTROY)
 		{
 			PostQuitMessage(0);
@@ -102,34 +107,43 @@ namespace
 		}
 	};
 
-	// 위젯이 생기기 전까지 DrawList로 그릴 수 있는 것을 보여 준다
-	void DrawDemo(Reverie::DrawList& _draw)
+	struct DemoState
+	{
+		bool lampOn = false;
+		int  count = 0;
+	};
+
+	void DrawDemo(Reverie::Context& _context, DemoState& _state)
 	{
 		using Reverie::Color;
+		using Reverie::Rect;
 
 		constexpr Color Panel = Color::FromBytes(38, 41, 52);
 		constexpr Color Border = Color::FromBytes(70, 76, 96);
-		constexpr Color Accent = Color::FromBytes(112, 130, 240);
+		constexpr Color LampOn = Color::FromBytes(240, 190, 90);
+		constexpr Color Bar = Color::FromBytes(90, 200, 130);
+		constexpr int   MaxCount = 10;
 
-		const Reverie::Rect panel = { 40, 40, 360, 300 };
-		_draw.AddRectFilled(panel, Panel, 12.0f);
-		_draw.AddRect(panel, Border, 12.0f, 2.0f);
+		Reverie::DrawList& draw = _context.GetDrawList();
+		const Rect panel = { 40, 40, 360, 180 };
+		draw.AddRectFilled(panel, Panel, 12.0f);
+		draw.AddRect(panel, Border, 12.0f, 2.0f);
 
-		// 버튼 모양: 채움, 테두리만, 각진 것
-		_draw.AddRectFilled({ 64, 64, 140, 36 }, Accent, 8.0f);
-		_draw.AddRect({ 220, 64, 156, 36 }, Accent, 8.0f, 2.0f);
-		_draw.AddRectFilled({ 64, 116, 140, 36 }, Border);
+		// 누를 때마다 오른쪽 램프가 켜지고 꺼진다
+		if (Reverie::Button(_context, "Lamp", { 64, 64, 140, 40 }))
+			_state.lampOn = !_state.lampOn;
+		const Rect lamp = { 228, 64, 40, 40 };
+		if (_state.lampOn)
+			draw.AddRectFilled(lamp, LampOn, 20.0f);
+		draw.AddRect(lamp, Border, 20.0f, 2.0f);
 
-		// 반투명 겹침
-		_draw.AddRectFilled({ 64, 176, 100, 70 }, Color::FromBytes(230, 90, 90, 160));
-		_draw.AddRectFilled({ 120, 206, 100, 70 }, Color::FromBytes(90, 200, 130, 160));
-
-		// 클립: 원이 상자 밖으로 나가지 않는다
-		const Reverie::Rect clip = { 250, 176, 126, 100 };
-		_draw.PushClipRect(clip);
-		_draw.AddRectFilled({ 290, 200, 140, 140 }, Color::FromBytes(240, 190, 90), 70.0f);
-		_draw.PopClipRect();
-		_draw.AddRect(clip, Border);
+		// 하나씩 늘리고 줄인다
+		if (Reverie::Button(_context, "Add", { 64, 124, 64, 40 }))
+			_state.count = std::min(_state.count + 1, MaxCount);
+		if (Reverie::Button(_context, "Remove", { 140, 124, 64, 40 }))
+			_state.count = std::max(_state.count - 1, 0);
+		for (int i = 0; i < _state.count; ++i)
+			draw.AddRectFilled({ 228.0f + 15.0f * static_cast<float>(i), 124, 10, 40 }, Bar, 3.0f);
 	}
 }
 
@@ -151,7 +165,10 @@ int main()
 		return 1;
 	}
 
+	Reverie::Win32Platform platform(context);
+	SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&platform));
 	ShowWindow(window, SW_SHOWDEFAULT);
+	DemoState demo;
 
 	auto previous = std::chrono::steady_clock::now();
 	while (true)
@@ -183,7 +200,7 @@ int main()
 		previous = now;
 
 		context.BeginFrame(deltaTime, { static_cast<float>(client.right), static_cast<float>(client.bottom) });
-		DrawDemo(context.GetDrawList());
+		DrawDemo(context, demo);
 		context.EndFrame();
 
 		constexpr float Background[4] = { 0.09f, 0.10f, 0.13f, 1.0f };

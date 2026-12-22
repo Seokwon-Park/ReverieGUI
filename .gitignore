@@ -372,3 +372,6 @@ Build/
 *.vcxproj*
 *.slnx
 
+
+# Win32/ above is for build output. This one is source.
+!/Backends/Platform/Win32/
