@@ -23,16 +23,16 @@ namespace Reverie
 		constexpr int EdgeRight = 4;
 		constexpr int EdgeBottom = 8;
 
-		int GetEdges(const Rect& _rect, Vec2 _mouse)
+		int GetEdges(const Rect& _rect, float _outside, float _inside, Vec2 _mouse)
 		{
-			const Rect inner = Expand(_rect, -ResizeInside);
-			if (!Expand(_rect, ResizeOutside).Contains(_mouse) || inner.Contains(_mouse))
+			const Rect inner = Expand(_rect, -_inside);
+			if (!Expand(_rect, _outside).Contains(_mouse) || inner.Contains(_mouse))
 				return 0;
 
 			const bool onSide = _mouse.x < inner.x || _mouse.x >= inner.Right();
 			const bool onTopOrBottom = _mouse.y < inner.y || _mouse.y >= inner.Bottom();
-			const float reachX = onTopOrBottom ? ResizeCorner : ResizeInside;
-			const float reachY = onSide ? ResizeCorner : ResizeInside;
+			const float reachX = onTopOrBottom ? ResizeCorner : _inside;
+			const float reachY = onSide ? ResizeCorner : _inside;
 
 			int edges = 0;
 			if (_mouse.x < _rect.x + reachX)
@@ -137,20 +137,23 @@ namespace Reverie
 		{
 			const Rect& grab = context.windowGrab;
 			const Vec2 delta = { input.mousePosition.x - context.lastPressPosition.x, input.mousePosition.y - context.lastPressPosition.y };
+			const Rect moved = { grab.x + delta.x, grab.y + delta.y, grab.w, grab.h };
 			window.rect = active == titleId
-				? KeepReachable({ grab.x + delta.x, grab.y + delta.y, grab.w, grab.h }, context.windowArea, titleHeight)
-				: Resize(grab, static_cast<int>(context.GetActiveValue()), delta, minSize, context.windowArea.y);
+				? KeepReachable(moved, context.GetReachableArea(moved), titleHeight)
+				: Resize(grab, static_cast<int>(context.GetActiveValue()), delta, minSize, context.GetReachableArea(grab).y);
 		}
 		window.rect = { std::round(window.rect.x), std::round(window.rect.y), std::max(std::round(window.rect.w), minSize.x), std::max(std::round(window.rect.h), minSize.y) };
 
 		// 앱의 창이 작아져서 당겨진 것은 저장하지 않는다. 다시 커지면 원래 자리로 돌아간다.
-		rect = KeepReachable(window.rect, context.windowArea, titleHeight);
+		rect = KeepReachable(window.rect, context.GetReachableArea(window.rect), titleHeight);
 		if (window.docked)
 			rect = place ? *place : !window.shown.IsEmpty() ? window.shown : rect;    // 자리가 없는 동안 크기를 바꾸지 않아야 스크롤 위치가 남는다
 		if (rect != window.shown)
 			context.contentMoved = true;
 		window.shown = rect;
-		window.hitRect = window.hidden ? Rect{} : resizable ? Expand(rect, ResizeOutside) : rect;
+		window.detached = !window.docked && context.NeedsDetaching(id, rect);
+		window.drawList.SetFullClip(window.detached ? rect : context.GetDisplayRect());
+		window.hitRect = window.hidden ? Rect{} : resizable && !window.detached ? Expand(rect, ResizeOutside) : rect;
 
 		context.BeginLayout(_title, rect,
 		{
@@ -267,8 +270,13 @@ namespace Reverie
 	{
 		const InputState& input = context.GetInput();
 		const bool resizing = context.GetActiveId() == resizeId;
-		const int edges = resizing ? static_cast<int>(context.GetActiveValue()) : GetEdges(rect, input.mousePosition);
-		const ButtonState state = context.ButtonBehavior(resizeId, edges != 0 ? Expand(rect, ResizeOutside) : Rect{});
+
+		// OS 창은 바깥쪽의 마우스를 받지 못하므로 띠를 모두 안쪽에 둔다
+		const bool detached = context.windows.at(id).detached;
+		const float outside = detached ? 0.0f : ResizeOutside;
+		const float inside = detached ? ResizeOutside : ResizeInside;
+		const int edges = resizing ? static_cast<int>(context.GetActiveValue()) : GetEdges(rect, outside, inside, input.mousePosition);
+		const ButtonState state = context.ButtonBehavior(resizeId, edges != 0 ? Expand(rect, outside) : Rect{});
 		if (!resizing && context.GetActiveId() == resizeId)
 		{
 			context.GetActiveValue() = edges;

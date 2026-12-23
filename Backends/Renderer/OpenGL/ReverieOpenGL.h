@@ -27,7 +27,7 @@ namespace Reverie
 		//   renderer.Initialize([](const char* name) { return reinterpret_cast<void*>(glfwGetProcAddress(name)); });
 		[[nodiscard]] bool Initialize(OpenGLLoader _loader = nullptr);
 
-		// 지금 묶여 있는 프레임버퍼에 그린다. EndFrame마다 한 번 부른다.
+		// 지금 묶여 있는 프레임버퍼에 그린다. EndFrame마다 한 번 부르고, 앱의 창 밖으로 나간 창이 있으면 이어서 그것마다 한 번씩 부른다.
 		// 화면 크기가 0이면 그리지 않고 텍스처 요청만 처리하므로, 최소화된 동안에도 불러야 한다.
 		// 블렌드, 뷰포트 같은 상태를 바꾸고 되돌리지 않는다. 프로그램, VAO, 샘플러는 풀어 둔다.
 		// 앱이 glClipControl로 위아래를 뒤집었어도 화면에는 똑바로 나온다.

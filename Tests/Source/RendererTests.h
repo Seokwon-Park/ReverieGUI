@@ -225,14 +225,20 @@ namespace Reverie::Test
 
 	// 앞 프레임의 명령을 GPU가 시작도 하기 전에 다음 프레임을 만든다. 버퍼나 텍스처를 덮어쓰면 앞 프레임의 그림이 깨진다.
 	// Target에 다음이 더 필요하다. 칸은 framesInFlight개, 즉 두 개다.
-	//   bool Record(int slot, const DrawData&)    칸마다 따로 있는 그림에 그리는 명령을 만들기만 한다
+	//   std::uint32_t framesInFlight              Create에서 렌더러에 넘긴다. 처음에는 칸의 수
+	//   bool Record(int slot, const DrawData&, std::uint32_t window)
+	//                                             칸마다 따로 있는 그림에 그리는 명령을 만들기만 한다
 	//   bool Execute()                            만든 것을 차례로 실행하고 끝날 때까지 기다린다
 	//   bool Read(int slot)                       그 칸의 그림을 pixels로 읽어 온다
+	//
+	// _separateWindows면 두 칸은 같은 프레임에 그리는 서로 다른 OS 창이다
 	template<typename Target>
-	void FramesInFlightAreIndependent()
+	void FramesInFlightAreIndependent(bool _separateWindows = false)
 	{
 		Target target;
 		Context context;
+		if (_separateWindows)
+			target.framesInFlight = 1;
 		REQUIRE(target.Create(64));
 		Font* font = context.AddFont(BuildTestFont(), TestFontSize);
 		REQUIRE(font != nullptr);
@@ -253,7 +259,7 @@ namespace Reverie::Test
 				list.AddImage(textures[(slot + round) % 2], { 0, 8, 8, 8 });
 				list.AddText(*font, { 0, 20 }, White, lines[round][slot]);
 				context.EndFrame();
-				REQUIRE(target.Record(slot, context.GetDrawData()));
+				REQUIRE(target.Record(slot, context.GetDrawData(), _separateWindows ? static_cast<std::uint32_t>(slot) : 0));
 			}
 			REQUIRE(target.Execute());
 			for (int slot = 0; slot < 2; ++slot)

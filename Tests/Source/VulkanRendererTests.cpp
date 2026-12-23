@@ -230,6 +230,7 @@ namespace
 		Slot               slots[SlotCount];
 		std::vector<Image> appTextures;
 		int                errorsBefore = vk.errors;
+		std::uint32_t      framesInFlight = SlotCount;
 		VulkanRenderer     renderer;
 
 		static bool IsAvailable() { return Device::Get().ready; }
@@ -393,7 +394,7 @@ namespace
 			desc.device = vk.device;
 			desc.renderPass = renderPass;
 			desc.colorFormat = Format;
-			desc.framesInFlight = SlotCount;
+			desc.framesInFlight = framesInFlight;
 			return renderer.Initialize(desc);
 		}
 
@@ -404,12 +405,12 @@ namespace
 			return vk.BeginCommandBuffer(_slot.commands, &info) == VK_SUCCESS;
 		}
 
-		bool Record(int _slot, const DrawData& _data)
+		bool Record(int _slot, const DrawData& _data, std::uint32_t _window = 0)
 		{
 			Slot& slot = slots[_slot];
 			if (!Begin(slot))
 				return false;
-			renderer.Prepare(_data, slot.commands);
+			renderer.Prepare(_data, slot.commands, _window);
 			Transition(slot.commands, slot.target.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
 				VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT);
 
@@ -521,6 +522,13 @@ TEST(Vulkan, FramesInFlightAreIndependent)
 	FramesInFlightAreIndependent<VulkanTarget>();
 }
 
+TEST(Vulkan, WindowsAreIndependent)
+{
+	if (!VulkanTarget::IsAvailable())
+		SKIP("no Vulkan 1.3 driver");
+	FramesInFlightAreIndependent<VulkanTarget>(true);
+}
+
 TEST(Vulkan, MatchesDX11)
 {
 	if (!VulkanTarget::IsAvailable())
@@ -573,6 +581,7 @@ TEST(Vulkan, DestroysEverything)
 		context.GetDrawList().AddRectFilled({ 0, 0, 8, 8 }, Red);
 		context.EndFrame();
 		renderer.Prepare(context.GetDrawData(), commands);
+		renderer.Prepare(context.GetDrawData(), commands, 2);
 		own.EndCommandBuffer(commands);
 		own.DestroyCommandPool(own.device, pool, nullptr);
 	}

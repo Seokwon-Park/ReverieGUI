@@ -65,6 +65,7 @@ namespace
 		std::vector<ComPtr<ID3D12Resource>> appTextures;
 		UINT                                rowPitch = 0;
 		Slot                                slots[SlotCount];
+		std::uint32_t                       framesInFlight = SlotCount;
 		DX12Renderer                        renderer;
 
 		static bool IsAvailable()
@@ -174,11 +175,11 @@ namespace
 			DX12RendererDesc desc;
 			desc.device = device.Get();
 			desc.colorFormat = Format;
-			desc.framesInFlight = SlotCount;
+			desc.framesInFlight = framesInFlight;
 			return renderer.Initialize(desc);
 		}
 
-		bool Record(int _slot, const DrawData& _data)
+		bool Record(int _slot, const DrawData& _data, std::uint32_t _window = 0)
 		{
 			Slot& slot = slots[_slot];
 			if (FAILED(slot.allocator->Reset()) || FAILED(slot.list->Reset(slot.allocator.Get(), nullptr)))
@@ -187,7 +188,7 @@ namespace
 			Transition(slot.list.Get(), slot.texture.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
 			slot.list->ClearRenderTargetView(slot.view, Clear, 0, nullptr);
 			slot.list->OMSetRenderTargets(1, &slot.view, FALSE, nullptr);
-			renderer.Render(_data, slot.list.Get());
+			renderer.Render(_data, slot.list.Get(), _window);
 			Transition(slot.list.Get(), slot.texture.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
 			const D3D12_TEXTURE_COPY_LOCATION destination = Footprint(slot.readback.Get(), size, size, rowPitch);
 			const D3D12_TEXTURE_COPY_LOCATION source = Subresource(slot.texture.Get());
@@ -283,6 +284,13 @@ TEST(DX12, FramesInFlightAreIndependent)
 	if (!DX12Target::IsAvailable())
 		SKIP("no DX12 driver");
 	FramesInFlightAreIndependent<DX12Target>();
+}
+
+TEST(DX12, WindowsAreIndependent)
+{
+	if (!DX12Target::IsAvailable())
+		SKIP("no DX12 driver");
+	FramesInFlightAreIndependent<DX12Target>(true);
 }
 
 TEST(DX12, MatchesDX11)

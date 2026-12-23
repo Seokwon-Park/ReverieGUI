@@ -42,7 +42,10 @@ namespace Reverie
 		// 화면 크기가 0이면 그리지 않고 텍스처 요청만 처리하므로, 최소화된 동안에도 불러야 한다.
 		// 깊이 버퍼는 묶지 않는다. 텍스처를 복사하기도 하므로 BeginRenderPass 안에서는 부를 수 없다.
 		// 디스크립터 힙과 루트 시그니처를 포함한 명령 목록의 상태를 바꾸고 되돌리지 않는다.
-		void Render(const DrawData& _drawData, ID3D12GraphicsCommandList* _commandList);
+		//
+		// 앱의 창 밖으로 나간 창(Context::GetDetachedWindows)도 그리려면 OS 창마다 다른 _target을 준다. 0은 앱의 창이다.
+		// 버퍼와 프레임을 _target마다 따로 두므로 위의 규칙도 _target마다 따로 지키면 된다. 번호는 0부터 빈틈없이 쓰고 닫힌 창의 것을 다시 쓴다.
+		void Render(const DrawData& _drawData, ID3D12GraphicsCommandList* _commandList, std::uint32_t _target = 0);
 
 		// 앱 텍스처의 SRV를 AddImage에 넘길 번호로 바꾼다. 매 프레임 렌더러의 힙으로 복사하므로
 		// 셰이더에서 보이지 않는 힙(D3D12_DESCRIPTOR_HEAP_FLAG_NONE)에 있는 것이어야 한다.

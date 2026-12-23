@@ -45,6 +45,16 @@ namespace Reverie
 		bool clicked = false;   // 안에서 누르고 안에서 뗐다. 한 프레임만 true
 	};
 
+	// 앱의 창 밖으로 나가서 자기만의 OS 창이 필요한 것 하나. 창뿐 아니라 팝업과 툴팁도 될 수 있다.
+	struct DetachedWindow
+	{
+		WidgetId id = InvalidWidgetId;
+		Rect     rect;                // 앱의 창 안쪽 왼쪽 위 기준 픽셀. 언제나 정수이고, 앱의 창보다 왼쪽이나 위에 있으면 음수다
+		bool     takesMouse = true;   // false면 마우스를 받지 않고 아래에 있는 것으로 보낸다
+		Color    background;          // 그리기 전에 이 색으로 지운다. 둥근 모서리의 바깥이 이 색으로 보인다
+		DrawData drawData;            // OS 창의 왼쪽 위가 원점이다. 텍스처 요청은 없다
+	};
+
 	// UI 하나의 모든 상태. 전역 상태가 없으므로 여러 개를 만들어도 서로 섞이지 않는다.
 	//
 	//   Reverie::Context context;
@@ -102,6 +112,17 @@ namespace Reverie
 		// WindowScope 안에서는 그 창의 것을, 밖에서는 모든 창의 아래에 깔리는 것을 준다.
 		[[nodiscard]] DrawList&       GetDrawList();
 		[[nodiscard]] const DrawData& GetDrawData() const;
+
+		// 창을 앱의 창 밖으로 끌어낼 수 있게 한다. 앱의 창이 움직이거나 모니터가 바뀌면 프레임 밖에서 다시 부른다.
+		// 한 번도 부르지 않거나 _screens가 비어 있으면 떠 있는 창은 앱의 창 안에만 있다.
+		// _origin은 앱의 창 안쪽 왼쪽 위, _screens는 모니터마다 창을 놓을 수 있는 범위다. 둘 다 바탕 화면의 픽셀 좌표다.
+		// 앱의 창이 움직여도 끌어낸 창은 화면의 제자리에 남는다.
+		void SetDesktop(Vec2 _origin, std::span<const Rect> _screens);
+
+		// 이번 프레임에 OS 창이 필요한 것. 뒤에서 앞의 순서이고, 모두 앱의 창보다 앞에 있어야 한다.
+		// EndFrame 뒤에 부르고 다음 BeginFrame 전까지 유효하다. 텍스처 요청이 있는 GetDrawData를 먼저 그린다.
+		// OS 창을 만들고 옮기는 것은 플랫폼 백엔드가 한다. 마우스의 위치는 어느 OS 창에서 왔든 앱의 창 기준으로 넣는다.
+		[[nodiscard]] std::span<const DetachedWindow> GetDetachedWindows() const;
 
 		// 위젯 ID. 같은 라벨을 여러 번 쓸 때 PushId로 구별한다.
 		[[nodiscard]] WidgetId GetId(std::string_view _label) const { return HashId(GetIdPart(_label), idStack.back()); }
@@ -265,6 +286,7 @@ namespace Reverie
 			bool          docked = false;
 			bool          hidden = false;       // 그리지 않는다. 다른 탭에 가려졌거나, 막 나타나서 아직 자리가 없다
 			bool          behindTab = false;
+			bool          detached = false;     // 자기만의 OS 창에 그린다
 			std::string   title;                // 다른 창이 그리는 탭에 쓴다
 			std::uint64_t lastFrame = 0;        // 마지막으로 불린 프레임
 			DrawList      drawList;
@@ -344,6 +366,11 @@ namespace Reverie
 		[[nodiscard]] bool DrawDockGuides();    // 그린 것이 있으면 true
 		void UpdateDockSplitters();
 		void ArrangeDock(DrawList& _draw, const Rect& _rect);
+		[[nodiscard]] bool NeedsDetaching(WidgetId _id, const Rect& _rect) const;    // 창, 팝업, 툴팁을 _rect에 놓으면 OS 창이 필요하다
+		[[nodiscard]] bool IsMovingOverDock() const;                                 // 옮기는 창을 지금 놓으면 붙일 수 있는 곳에 마우스가 있다
+		[[nodiscard]] Rect GetScreenAt(Vec2 _position) const;                        // 가장 가까운 모니터
+		[[nodiscard]] Rect GetReachableArea(const Rect& _window) const;              // 떠 있는 창의 제목 줄이 나갈 수 없는 범위
+		[[nodiscard]] Rect GetFloatingArea(Vec2 _anchor) const;                      // 팝업과 툴팁이 들어갈 범위
 		void DrawDragLabel();
 		void DrawDropMark();
 
@@ -414,7 +441,7 @@ namespace Reverie
 
 		std::unordered_map<WidgetId, WindowState> windows;                             // 닫힌 창도 위치를 기억한다
 		std::vector<WidgetId>                     windowOrder;                         // 뒤에서 앞으로
-		Rect                                      windowArea;                          // 떠 있는 창의 제목 줄이 나갈 수 없는 범위
+		Rect                                      windowArea;                          // 앱의 창 안에서 떠 있는 창의 제목 줄이 나갈 수 없는 범위
 		std::vector<PopupState>                   popups;                              // 떠 있는 것. 부모에서 자식으로
 		WidgetId                                  currentWindow = InvalidWidgetId;     // 지금 창이나 팝업 안이면 그 ID
 		WidgetId                                  currentMenuBar = InvalidWidgetId;    // 지금 MenuBarScope 안이면 그 ID
@@ -448,5 +475,9 @@ namespace Reverie
 		DrawList  drawList;                         // 창이 아닌 것
 		DrawList* currentDrawList = &drawList;
 		DrawData  drawData;
+
+		Vec2                        desktopOrigin;      // 앱의 창 안쪽 왼쪽 위
+		std::vector<Rect>           screens;            // 앱의 창 기준. 비어 있으면 창이 밖으로 나가지 않는다
+		std::vector<DetachedWindow> detachedWindows;
 	};
 }

@@ -51,6 +51,12 @@ namespace Reverie
 		// 내용을 비우고 새 프레임을 시작한다. 메모리는 유지한다. Context가 부른다.
 		void Reset(WhitePixel _white, const Rect& _fullClip);
 
+		// 가장 바깥 클립을 바꾼다. 앞에서 그린 것에는 영향이 없다. 자리가 나중에 정해지는 창과 팝업에 Context가 쓴다.
+		void SetFullClip(const Rect& _fullClip);
+
+		// 다 그린 뒤에 _area의 왼쪽 위가 원점이 되게 옮긴다. 별도의 OS 창에 그릴 것에 Context가 쓴다.
+		void MoveOrigin(const Rect& _area);
+
 		// 클립. 항상 바깥 클립과 겹치는 부분만 남는다.
 		void PushClipRect(const Rect& _rect);
 		void PopClipRect();

@@ -1,6 +1,7 @@
 #include "ReverieWin32.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <cwchar>
 #include <string>
@@ -10,6 +11,7 @@
 
 #include <Windows.h>
 #include <windowsx.h>
+#include <dwmapi.h>
 #include <imm.h>
 
 #include "ReverieGUI/Context.h"
@@ -17,6 +19,7 @@
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "imm32.lib")
+#pragma comment(lib, "dwmapi.lib")
 
 static_assert(std::is_same_v<HWND, HWND__*> && sizeof(WPARAM) == sizeof(std::uintptr_t) && sizeof(LPARAM) == sizeof(std::intptr_t));
 
@@ -161,6 +164,12 @@ namespace Reverie
 	Win32Platform::~Win32Platform()
 	{
 		context.SetClipboard({});
+		context.SetDesktop({}, {});
+		for (const Win32DetachedWindow& detached : detachedWindows)
+		{
+			SetWindowLongPtrW(detached.handle, GWLP_USERDATA, 0);
+			DestroyWindow(detached.handle);
+		}
 		if (!inputMethodOn && IsWindow(window))
 			ImmAssociateContextEx(window, nullptr, IACE_DEFAULT);
 	}
@@ -200,6 +209,8 @@ namespace Reverie
 		}
 		if (!taken)
 			return std::nullopt;
+		if (_message >= WM_MOUSEFIRST && _message <= WM_MOUSELAST)
+			return 0;    // DefWindowProc은 제목 줄 위에서 오른쪽 버튼을 떼면 앱의 창의 시스템 메뉴를 띄운다
 		return DefWindowProcW(_window, _message, _wParam, _lParam);    // Alt+F4 같은 것은 그대로 동작한다
 	}
 
@@ -208,33 +219,21 @@ namespace Reverie
 		constexpr int Left = static_cast<int>(MouseButton::Left);
 		constexpr int Right = static_cast<int>(MouseButton::Right);
 		constexpr int Middle = static_cast<int>(MouseButton::Middle);
+		const Vec2 position = GetPosition(_lParam);    // 마우스 메시지가 아니면 뜻이 없다
 		window = _window;
 
 		switch (_message)
 		{
-		case WM_MOUSEMOVE:
-			context.AddMousePosition(GetPosition(_lParam));
-			TrackLeave(_window);
-			if (buttonsDown == 0)
-				SetMouseOwned(_window, context.WantsMouse(GetPosition(_lParam)));
-			break;
-
-		case WM_MOUSELEAVE:
-			trackingLeave = false;
-			if (buttonsDown == 0)   // 끌고 있는 중에는 밖에서도 위치를 계속 받는다
-			{
-				context.AddMouseLeave();
-				SetMouseOwned(_window, false);
-			}
-			break;
+		case WM_MOUSEMOVE: OnMouseMove(_window, position.x, position.y); break;
+		case WM_MOUSELEAVE: OnMouseLeave(_window); break;
 
 		// CS_DBLCLKS가 있는 창은 두 번째 누름을 DBLCLK로 보낸다
-		case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: OnButton(_window, Left, true, _wParam, _lParam); break;
-		case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: OnButton(_window, Right, true, _wParam, _lParam); break;
-		case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: OnButton(_window, Middle, true, _wParam, _lParam); break;
-		case WM_LBUTTONUP: OnButton(_window, Left, false, _wParam, _lParam); break;
-		case WM_RBUTTONUP: OnButton(_window, Right, false, _wParam, _lParam); break;
-		case WM_MBUTTONUP: OnButton(_window, Middle, false, _wParam, _lParam); break;
+		case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: OnButton(_window, Left, true, _wParam, position.x, position.y); break;
+		case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: OnButton(_window, Right, true, _wParam, position.x, position.y); break;
+		case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: OnButton(_window, Middle, true, _wParam, position.x, position.y); break;
+		case WM_LBUTTONUP: OnButton(_window, Left, false, _wParam, position.x, position.y); break;
+		case WM_RBUTTONUP: OnButton(_window, Right, false, _wParam, position.x, position.y); break;
+		case WM_MBUTTONUP: OnButton(_window, Middle, false, _wParam, position.x, position.y); break;
 
 		case WM_MOUSEWHEEL:
 			context.AddMouseWheel(static_cast<float>(GET_WHEEL_DELTA_WPARAM(_wParam)) / WHEEL_DELTA);
@@ -288,7 +287,7 @@ namespace Reverie
 			break;
 
 		case WM_KILLFOCUS:
-			context.AddWindowFocus(false);
+			context.AddWindowFocus(false);    // 밖으로 나간 창은 포커스를 받지 않으므로 다른 프로그램이나 앱의 다른 창으로 갔다
 			EndComposition(_window, true);
 			[[fallthrough]];
 		case WM_CANCELMODE:
@@ -302,7 +301,7 @@ namespace Reverie
 			{
 				buttonsDown = 0;
 				context.AddMouseCancel();
-				trackingLeave = false;
+				leaveWindow = nullptr;
 				TrackLeave(_window);
 			}
 			break;
@@ -322,7 +321,7 @@ namespace Reverie
 
 		// 마우스가 가만히 있어도 그 아래에서 창이 열리거나 닫힐 수 있다
 		if (buttonsDown == 0)
-			SetMouseOwned(_window, input.mouseInside && context.WantsMouse(input.mousePosition));
+			SetMouseOwned(input.mouseInside && context.WantsMouse(input.mousePosition));
 
 		// 누르고 있거나 마우스가 가만히 있으면 WM_SETCURSOR가 오지 않으므로 바뀔 때 직접 바꾼다
 		if (context.GetMouseCursor() != shownCursor)
@@ -341,29 +340,60 @@ namespace Reverie
 			inputMethodOn = wantsText;
 			ImmAssociateContextEx(_window, nullptr, inputMethodOn ? IACE_DEFAULT : 0);
 		}
+
+		if (detaching)
+		{
+			UpdateDetachedWindows();
+			UpdateDesktop();
+		}
 	}
 
-	void Win32Platform::SetMouseOwned(HWND__* _window, bool _owned)
+	void Win32Platform::SetMouseOwned(bool _owned)
 	{
 		if (mouseOwned == _owned)
 			return;
 		mouseOwned = _owned;
 		if (takesInput && _owned)
-			ApplyCursor(_window);    // 앱이 정한 커서가 남아 있다
+			ApplyCursor(window);    // 앱이 정한 커서가 남아 있다
 	}
 
-	void Win32Platform::OnButton(HWND__* _window, int _button, bool _down, std::uintptr_t _wParam, std::intptr_t _lParam)
+	// _window는 마우스가 있는 창이고, 위치는 언제나 앱의 창 기준이다
+	void Win32Platform::OnMouseMove(HWND__* _window, float _x, float _y)
 	{
+		mouseWindow = _window;
+		context.AddMousePosition({ _x, _y });
+		TrackLeave(_window);
+		if (buttonsDown == 0)
+			SetMouseOwned(_window != window || context.WantsMouse({ _x, _y }));
+	}
+
+	void Win32Platform::OnMouseLeave(HWND__* _window)
+	{
+		if (leaveWindow == _window)
+			leaveWindow = nullptr;
+		if (buttonsDown != 0 || mouseWindow != _window)
+			return;   // 끌고 있는 중에는 밖에서도 위치를 계속 받는다. 우리의 다른 창으로 옮겨 간 것도 나간 것이 아니다
+		mouseWindow = nullptr;
+		context.AddMouseLeave();
+		SetMouseOwned(false);
+	}
+
+	void Win32Platform::OnButton(HWND__* _window, int _button, bool _down, std::uintptr_t _wParam, float _x, float _y)
+	{
+		const Vec2 position = { _x, _y };
 		if (_down && buttonsDown == 0)
-			SetMouseOwned(_window, context.WantsMouse(GetPosition(_lParam)));
+		{
+			mouseWindow = _window;
+			SetMouseOwned(_window != window || context.WantsMouse(position));
+		}
 
 		// 누른 곳으로 포커스가 옮겨 가기 전에 조합하던 글자를 원래 칸에 넣는다. 앱의 칸에서 조합하던 것도 그렇다.
 		if (_down && composing)
-			EndComposition(_window, true);
+			EndComposition(window, true);
 		else if (_down && takesInput && mouseOwned)
-			FinishInputMethod(_window, true);
+			FinishInputMethod(window, true);
 
-		context.AddMousePosition(GetPosition(_lParam));
+		context.AddMousePosition(position);
 		context.AddMouseButton(static_cast<MouseButton>(_button), _down, { (_wParam & MK_CONTROL) != 0, (_wParam & MK_SHIFT) != 0, GetKeyState(VK_MENU) < 0 });
 
 		const std::uint32_t before = buttonsDown;
@@ -373,18 +403,23 @@ namespace Reverie
 		const bool captures = !takesInput || mouseOwned;
 		if (before == 0 && buttonsDown != 0)
 		{
+			// 끄는 동안 OS 창이 생기거나 없어져도 끊기지 않도록 언제나 앱의 창이 붙잡는다
 			if (captures)
-				SetCapture(_window);
+				SetCapture(window);
 		}
 		else if (before != 0 && buttonsDown == 0)
 		{
-			if (captures && GetCapture() == _window)
+			if (captures && GetCapture() == window)
 				ReleaseCapture();
-			SetMouseOwned(_window, context.WantsMouse(GetPosition(_lParam)));
+			SetMouseOwned(context.WantsMouse(position));
 
-			// 창 밖에서 뗐으면 다시 요청하는 즉시 WM_MOUSELEAVE가 온다
-			trackingLeave = false;
-			TrackLeave(_window);
+			// 우리 창이 없는 곳에서 뗐으면 다시 요청하는 즉시 WM_MOUSELEAVE가 온다
+			POINT screen = { std::lround(_x), std::lround(_y) };
+			ClientToScreen(window, &screen);
+			const HWND under = WindowFromPoint(screen);
+			mouseWindow = IsDetached(under) ? under : window;
+			leaveWindow = nullptr;
+			TrackLeave(mouseWindow);
 		}
 	}
 
@@ -405,14 +440,224 @@ namespace Reverie
 
 	void Win32Platform::TrackLeave(HWND__* _window)
 	{
-		if (trackingLeave)
+		if (leaveWindow == _window)
 			return;
 
 		TRACKMOUSEEVENT track = {};
 		track.cbSize = sizeof(track);
 		track.dwFlags = TME_LEAVE;
 		track.hwndTrack = _window;
-		trackingLeave = TrackMouseEvent(&track) != FALSE;
+		leaveWindow = TrackMouseEvent(&track) != FALSE ? _window : nullptr;
+	}
+
+	// ---------------------------------------------------------------- 앱의 창 밖으로 나간 창
+
+	bool Win32Platform::IsDetached(HWND__* _window) const
+	{
+		return _window != nullptr && std::ranges::find(detachedWindows, _window, &Win32DetachedWindow::handle) != detachedWindows.end();
+	}
+
+	void Win32Platform::SetRevealed(HWND__* _window, bool _revealed)
+	{
+		// 창은 떠 있는 채로 화면에만 보이지 않는다. ShowWindow와 달리 창을 만든 스레드를 기다리지 않는다.
+		const BOOL cloaked = !_revealed;
+		DwmSetWindowAttribute(_window, DWMWA_CLOAK, &cloaked, sizeof(cloaked));
+	}
+
+	std::intptr_t __stdcall Win32Platform::DetachedWindowProc(HWND__* _window, unsigned int _message, std::uintptr_t _wParam, std::intptr_t _lParam)
+	{
+		auto* platform = reinterpret_cast<Win32Platform*>(GetWindowLongPtrW(_window, GWLP_USERDATA));
+		return platform != nullptr ? platform->HandleDetachedMessage(_window, _message, _wParam, _lParam) : DefWindowProcW(_window, _message, _wParam, _lParam);
+	}
+
+	std::intptr_t Win32Platform::HandleDetachedMessage(HWND__* _window, unsigned int _message, std::uintptr_t _wParam, std::intptr_t _lParam)
+	{
+		const auto button = [&](MouseButton _button, bool _down)
+		{
+			POINT point = { GET_X_LPARAM(_lParam), GET_Y_LPARAM(_lParam) };
+			MapWindowPoints(_window, window, &point, 1);
+			OnButton(_window, static_cast<int>(_button), _down, _wParam, static_cast<float>(point.x), static_cast<float>(point.y));
+			return 0;
+		};
+
+		switch (_message)
+		{
+		case WM_NCHITTEST:
+		{
+			const auto found = std::ranges::find(detachedWindows, _window, &Win32DetachedWindow::handle);
+			return found != detachedWindows.end() && !detachedStates[static_cast<std::size_t>(found - detachedWindows.begin())].takesMouse ? HTTRANSPARENT : HTCLIENT;
+		}
+
+		// 키보드와 한글 입력기는 앱의 창 하나에서만 받는다. 다른 프로그램을 쓰다가 눌렀으면 앱의 창을 앞으로 가져온다.
+		case WM_MOUSEACTIVATE:
+			if (GetForegroundWindow() != window && IsWindowEnabled(window))
+				SetForegroundWindow(window);
+			return MA_NOACTIVATE;
+
+		case WM_MOUSEMOVE:
+		{
+			POINT point = { GET_X_LPARAM(_lParam), GET_Y_LPARAM(_lParam) };
+			MapWindowPoints(_window, window, &point, 1);
+			OnMouseMove(_window, static_cast<float>(point.x), static_cast<float>(point.y));
+			return 0;
+		}
+		case WM_MOUSELEAVE: OnMouseLeave(_window); return 0;
+		case WM_LBUTTONDOWN: return button(MouseButton::Left, true);
+		case WM_RBUTTONDOWN: return button(MouseButton::Right, true);
+		case WM_MBUTTONDOWN: return button(MouseButton::Middle, true);
+		case WM_LBUTTONUP: return button(MouseButton::Left, false);
+		case WM_RBUTTONUP: return button(MouseButton::Right, false);
+		case WM_MBUTTONUP: return button(MouseButton::Middle, false);
+
+		case WM_MOUSEWHEEL:
+			context.AddMouseWheel(static_cast<float>(GET_WHEEL_DELTA_WPARAM(_wParam)) / WHEEL_DELTA);
+			return 0;
+
+		case WM_SETCURSOR:
+			ApplyCursor(window);
+			return TRUE;
+
+		case WM_CLOSE:         // 닫는 것은 위젯이 정한다
+		case WM_DPICHANGED:    // 크기는 언제나 픽셀로 정한다
+			return 0;
+		case WM_ERASEBKGND:
+			return 1;
+		}
+		return DefWindowProcW(_window, _message, _wParam, _lParam);
+	}
+
+	std::size_t Win32Platform::CreateDetachedWindow()
+	{
+		constexpr const wchar_t* ClassName = L"ReverieGUI.DetachedWindow";
+		static const ATOM windowClass = []
+		{
+			WNDCLASSEXW desc = {};
+			desc.cbSize = sizeof(desc);
+			desc.style = CS_OWNDC;    // OpenGL로 그리려면 필요하다
+			desc.lpfnWndProc = DetachedWindowProc;
+			desc.hInstance = GetModuleHandleW(nullptr);
+			desc.lpszClassName = ClassName;
+			return RegisterClassExW(&desc);
+		}();
+		if (windowClass == 0)
+			return detachedWindows.size();
+
+		const HWND created = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, ClassName, L"", WS_POPUP, 0, 0, 1, 1, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+		if (created == nullptr)
+			return detachedWindows.size();
+		SetWindowLongPtrW(created, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+		detachedWindows.push_back({ .handle = created });
+		detachedStates.emplace_back();
+		return detachedWindows.size() - 1;
+	}
+
+	void Win32Platform::ShowDetachedWindow(std::size_t _index, const DetachedWindow& _content)
+	{
+		const HWND handle = detachedWindows[_index].handle;
+		DetachedState& state = detachedStates[_index];
+		detachedWindows[_index].content = &_content;
+		state.id = _content.id;
+		state.takesMouse = _content.takesMouse;
+		state.idleFrames = 0;
+
+		const int x = desktopX + static_cast<int>(_content.rect.x);
+		const int y = desktopY + static_cast<int>(_content.rect.y);
+		const int width = static_cast<int>(_content.rect.w);
+		const int height = static_cast<int>(_content.rect.h);
+		if (state.x != x || state.y != y || state.width != width || state.height != height)
+		{
+			state.x = x;
+			state.y = y;
+			state.width = width;
+			state.height = height;
+			SetWindowPos(handle, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+		}
+		if (!state.visible)
+		{
+			state.visible = true;
+			SetRevealed(handle, false);
+			ShowWindow(handle, SW_SHOWNA);
+		}
+	}
+
+	void Win32Platform::UpdateDetachedWindows()
+	{
+		// 닫힌 창에 앱이 그리던 것이 끝났을 때다. 그 뒤에 다른 창이 다시 쓴다.
+		constexpr int HideDelay = 5;
+
+		const std::span<const DetachedWindow> contents = context.GetDetachedWindows();
+		std::vector<std::size_t> assigned(contents.size(), detachedWindows.size());
+		for (std::size_t slot = 0; slot < detachedWindows.size(); ++slot)
+		{
+			detachedWindows[slot].content = nullptr;
+			const auto content = std::ranges::find(contents, detachedStates[slot].id, &DetachedWindow::id);
+			if (detachedStates[slot].visible && content != contents.end())
+				assigned[static_cast<std::size_t>(content - contents.begin())] = slot;
+		}
+
+		const std::size_t previousCount = detachedWindows.size();
+		std::vector<HWND> order;
+		for (std::size_t i = 0; i < contents.size(); ++i)
+		{
+			std::size_t slot = assigned[i];
+			if (slot == previousCount)
+			{
+				slot = static_cast<std::size_t>(std::ranges::find(detachedStates, false, &DetachedState::visible) - detachedStates.begin());
+				if (slot == detachedWindows.size())
+					slot = CreateDetachedWindow();
+				if (slot == detachedWindows.size())
+					continue;    // 만들지 못했다
+			}
+			ShowDetachedWindow(slot, contents[i]);
+			order.push_back(detachedWindows[slot].handle);
+		}
+
+		for (std::size_t slot = 0; slot < detachedWindows.size(); ++slot)
+		{
+			DetachedState& state = detachedStates[slot];
+			if (detachedWindows[slot].content != nullptr || !state.visible || ++state.idleFrames < HideDelay)
+				continue;
+			state.visible = false;
+			ShowWindow(detachedWindows[slot].handle, SW_HIDE);
+		}
+
+		// 맨 앞의 것부터 차례로 그 바로 뒤에 놓는다
+		if (order != detachedOrder)
+		{
+			detachedOrder = order;
+			HWND front = HWND_TOP;
+			for (auto handle = order.rbegin(); handle != order.rend(); ++handle)
+			{
+				SetWindowPos(*handle, front, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+				front = *handle;
+			}
+		}
+	}
+
+	void Win32Platform::UpdateDesktop()
+	{
+		if (IsIconic(window))
+			return;    // 최소화된 창은 화면 밖 먼 곳에 있다. 딸린 창도 Windows가 함께 숨긴다
+
+		POINT origin = {};
+		ClientToScreen(window, &origin);
+		desktopX = origin.x;
+		desktopY = origin.y;
+
+		std::vector<Rect> screens;
+		EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR _monitor, HDC, LPRECT, LPARAM _result) -> BOOL
+		{
+			MONITORINFO info = {};
+			info.cbSize = sizeof(info);
+			if (GetMonitorInfoW(_monitor, &info))
+			{
+				const RECT& area = info.rcWork;
+				reinterpret_cast<std::vector<Rect>*>(_result)->push_back({ static_cast<float>(area.left), static_cast<float>(area.top),
+					static_cast<float>(area.right - area.left), static_cast<float>(area.bottom - area.top) });
+			}
+			return TRUE;
+		}, reinterpret_cast<LPARAM>(&screens));
+		context.SetDesktop({ static_cast<float>(origin.x), static_cast<float>(origin.y) }, screens);
 	}
 
 	// ---------------------------------------------------------------- 글자와 한글 조합

@@ -23,7 +23,7 @@ namespace Reverie
 		// 셰이더와 상태 객체를 만든다. 실패하면 false. 기능 수준 10_0 이상이 필요하다.
 		[[nodiscard]] bool Initialize(ID3D11Device* _device, ID3D11DeviceContext* _context);
 
-		// 지금 묶여 있는 렌더 타깃에 그린다. EndFrame마다 한 번 부른다.
+		// 지금 묶여 있는 렌더 타깃에 그린다. EndFrame마다 한 번 부르고, 앱의 창 밖으로 나간 창이 있으면 이어서 그것마다 한 번씩 부른다.
 		// 화면 크기가 0이면 그리지 않고 텍스처 요청만 처리하므로, 최소화된 동안에도 불러야 한다.
 		// 파이프라인 상태(셰이더, 뷰포트, 블렌드 등)를 바꾸고 되돌리지 않는다.
 		void Render(const DrawData& _drawData);

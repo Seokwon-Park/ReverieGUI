@@ -31,6 +31,8 @@ namespace Reverie
 	// DockSpace가 있으면 창을 끌어서 붙이고 뗄 수 있다. 붙은 창의 크기는 칸 사이를 끌어서 바꾼다.
 	// 옮기는 중에 Esc를 누르면 옮기기 전으로 돌아간다.
 	//
+	// Context::SetDesktop을 부르는 앱에서는 앱의 창 밖으로도 끌어낼 수 있다. 그러면 별도의 OS 창이 된다.
+	//
 	// 다른 창과 탭으로 겹쳐서 뒤에 있는 창도 내용은 실행된다. 값비싼 내용은 앞에 있을 때만 만들면 된다.
 	//
 	//   if (const WindowScope window(context, "통계"); window)

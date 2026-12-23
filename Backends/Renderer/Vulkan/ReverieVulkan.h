@@ -50,9 +50,12 @@ namespace Reverie
 		// 텍스처 요청을 처리하고 정점을 올린다. 렌더링 밖에서 부른다.
 		// framesInFlight번 전의 Prepare를 부른 프레임은 GPU가 끝낸 상태여야 한다. 보통 앱이 펜스로 이미 기다린다.
 		// 화면 크기가 0이어도 텍스처 요청은 한 번만 나오므로, 최소화된 동안에도 불러야 한다.
-		void Prepare(const DrawData& _drawData, VkCommandBuffer _commandBuffer);
+		//
+		// 앱의 창 밖으로 나간 창(Context::GetDetachedWindows)도 그리려면 OS 창마다 다른 _target을 준다. 0은 앱의 창이다.
+		// 버퍼와 프레임을 _target마다 따로 두므로 위의 규칙도 _target마다 따로 지키면 된다. 번호는 0부터 빈틈없이 쓰고 닫힌 창의 것을 다시 쓴다.
+		void Prepare(const DrawData& _drawData, VkCommandBuffer _commandBuffer, std::uint32_t _target = 0);
 
-		// 렌더링 안에서 색 첨부 하나에 그린다. 깊이 첨부는 두지 않는다. 화면 크기가 0이면 아무것도 하지 않는다.
+		// 바로 앞에서 Prepare한 것을 렌더링 안에서 색 첨부 하나에 그린다. 깊이 첨부는 두지 않는다. 화면 크기가 0이면 아무것도 하지 않는다.
 		// 파이프라인, 뷰포트 같은 상태를 바꾸고 되돌리지 않는다.
 		void Render(const DrawData& _drawData, VkCommandBuffer _commandBuffer);
 

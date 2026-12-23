@@ -13,8 +13,11 @@ using namespace Reverie;
 
 namespace
 {
+	int contextMenus = 0;    // 창이 받은 WM_CONTEXTMENU의 수
+
 	LRESULT CALLBACK TestWindowProc(HWND _window, UINT _message, WPARAM _wParam, LPARAM _lParam)
 	{
+		contextMenus += _message == WM_CONTEXTMENU;
 		if (auto* platform = reinterpret_cast<Win32Platform*>(GetWindowLongPtrW(_window, GWLP_USERDATA)))
 		{
 			if (const auto result = platform->HandleMessage(_window, _message, _wParam, _lParam))
@@ -110,6 +113,100 @@ TEST(Win32, CursorFollowsWidget)
 	frame(MouseCursor::Arrow);
 	CHECK(GetCursor() == nullptr);              // 이 테스트의 창 클래스에는 커서가 없다
 	CHECK(!test.platform.HandleMessage(test.window, WM_SETCURSOR, 0, client));
+}
+
+TEST(Win32, DetachedWindowFollowsContent)
+{
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	test.platform.EnableDetaching();
+	bool open = true;
+	int clicks = 0;
+	const auto frame = [&]
+	{
+		test.context.BeginFrame(0.0f, { 200, 200 });
+		if (open)
+		{
+			const WindowScope window(test.context, "Panel", { .rect = { 300, 50, 120, 80 }, .minSize = { 50, 50 }, .padding = Padding::All(12) });
+			clicks += Button(test.context, "Hit", Size::Grow());
+		}
+		test.context.EndFrame();
+		test.platform.Update(test.window);
+	};
+	SetWindowPos(test.window, nullptr, 40, 30, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+	frame();                                // 앱의 창과 모니터의 자리를 알린다
+	frame();
+	REQUIRE(test.platform.GetDetachedWindows().size() == 1);
+	const HWND handle = test.platform.GetDetachedWindows()[0].handle;
+	CHECK(test.platform.GetDetachedWindows()[0].content != nullptr);
+	CHECK(IsWindowVisible(handle));
+	CHECK(GetWindow(handle, GW_OWNER) == test.window);
+	RECT actual = {};
+	GetWindowRect(handle, &actual);
+	CHECK(actual.left == 340 && actual.top == 80 && actual.right == 460 && actual.bottom == 160);
+
+	// 마우스의 위치는 앱의 창 기준으로 바뀌고, 누르는 동안에는 앱의 창이 붙잡는다
+	SendMessageW(handle, WM_MOUSEMOVE, 0, MAKELPARAM(50, 22));
+	frame();
+	CHECK((test.context.GetInput().mousePosition == Vec2{ 350, 72 }));
+	frame();
+	SendMessageW(handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 22));
+	CHECK(GetCapture() == test.window);
+	frame();
+	test.Send(WM_LBUTTONUP, 350, 72);
+	CHECK(GetCapture() == nullptr);
+	frame();
+	CHECK(clicks == 1);
+
+	// 앱의 창이 움직여도 화면의 제자리에 있다
+	SetWindowPos(test.window, nullptr, 60, 50, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+	frame();
+	frame();
+	CHECK((*test.context.GetWindowRect(test.context.GetId("Panel")) == Rect{ 280, 30, 120, 80 }));
+	GetWindowRect(handle, &actual);
+	CHECK(actual.left == 340 && actual.top == 80);
+
+	// 닫히면 잠시 뒤에 숨고, 다시 열리면 같은 OS 창을 쓴다
+	open = false;
+	frame();
+	CHECK(test.platform.GetDetachedWindows()[0].content == nullptr);
+	for (int i = 0; i < 5; ++i)
+		frame();
+	CHECK(!IsWindowVisible(handle));
+	open = true;
+	frame();
+	CHECK(test.platform.GetDetachedWindows().size() == 1);
+	CHECK(IsWindowVisible(handle));
+}
+
+TEST(Win32, LeavingToOwnWindowKeepsMouse)
+{
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	test.platform.EnableDetaching();
+	const auto frame = [&]
+	{
+		test.context.BeginFrame(0.0f, { 200, 200 });
+		{
+			const WindowScope window(test.context, "Panel", { .rect = { 300, 50, 120, 80 } });
+		}
+		test.context.EndFrame();
+		test.platform.Update(test.window);
+	};
+	frame();
+	test.context.SetWindowRect(test.context.GetId("Panel"), { 300, 50, 120, 80 });
+	frame();
+	REQUIRE(test.platform.GetDetachedWindows().size() == 1);
+	const HWND handle = test.platform.GetDetachedWindows()[0].handle;
+
+	test.Send(WM_MOUSEMOVE, 190, 60);
+	SendMessageW(handle, WM_MOUSEMOVE, 0, MAKELPARAM(10, 10));
+	test.Send(WM_MOUSELEAVE);               // 새 창의 이동보다 늦게 올 수 있다
+	frame();
+	CHECK(test.context.GetInput().mouseInside);
+	SendMessageW(handle, WM_MOUSELEAVE, 0, 0);
+	frame();
+	CHECK(!test.context.GetInput().mouseInside);
 }
 
 TEST(Win32, DoubleClickMessageCountsAsPress)
@@ -357,6 +454,19 @@ TEST(Win32Shared, PressKeepsItsOwnerUntilRelease)
 	CHECK(GetCapture() == test.window);
 	CHECK(test.platform.OwnsMouse());
 	ReleaseCapture();
+}
+
+TEST(Win32Shared, RightReleaseOpensNoSystemMenu)
+{
+	SharedWindow test;
+	REQUIRE(test.window != nullptr);
+	contextMenus = 0;
+	CHECK(test.Takes(WM_RBUTTONDOWN, 60, 60));
+	CHECK(test.Takes(WM_RBUTTONUP, 60, 60));
+	CHECK(contextMenus == 0);
+	test.Send(WM_RBUTTONDOWN, 190, 190);          // 앱의 것은 그대로다
+	test.Send(WM_RBUTTONUP, 190, 190);
+	CHECK(contextMenus == 1);
 }
 
 TEST(Win32Shared, ReleaseWithoutPressGoesToApp)

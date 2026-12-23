@@ -1,6 +1,7 @@
 #include "ReverieGUI/Context.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <utility>
@@ -274,6 +275,7 @@ namespace Reverie
 		drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
 		drawData.lists.clear();   // 지난 프레임의 결과는 여기서 무효가 된다
 		drawData.textureRequests.clear();
+		detachedWindows.clear();
 	}
 
 	void Context::EndFrame()
@@ -312,32 +314,47 @@ namespace Reverie
 		drawData.displaySize = displaySize;
 		drawData.totalVertices = 0;
 		drawData.totalIndices = 0;
-		const auto addList = [this](const DrawList& _list)
+		const auto addList = [](DrawData& _data, const DrawList& _list)
 		{
 			if (_list.IsEmpty())
 				return;
-			drawData.totalVertices += static_cast<std::uint32_t>(_list.GetVertices().size());
-			drawData.totalIndices += static_cast<std::uint32_t>(_list.GetIndices().size());
-			drawData.lists.push_back(&_list);
+			_data.totalVertices += static_cast<std::uint32_t>(_list.GetVertices().size());
+			_data.totalIndices += static_cast<std::uint32_t>(_list.GetIndices().size());
+			_data.lists.push_back(&_list);
 		};
-		addList(drawList);
+		const auto addLayer = [&](WidgetId _id, WindowState& _window)
+		{
+			if (!_window.detached)
+			{
+				addList(drawData, _window.drawList);
+				return;
+			}
+			const float x = std::floor(_window.shown.x);
+			const float y = std::floor(_window.shown.y);
+			const Rect area = { x, y, std::ceil(_window.shown.Right()) - x, std::ceil(_window.shown.Bottom()) - y };
+			_window.drawList.MoveOrigin(area);
+			DetachedWindow& detached = detachedWindows.emplace_back(DetachedWindow{ .id = _id, .rect = area, .takesMouse = _id != TooltipId && _id != DragLabelId, .background = theme.border });
+			detached.drawData.displaySize = { area.w, area.h };
+			addList(detached.drawData, _window.drawList);
+		};
+		addList(drawData, drawList);
 		for (const WidgetId id : windowOrder)
 		{
-			if (const WindowState& window = windows.at(id); window.lastFrame == frameCount && !window.hidden)
-				addList(window.drawList);
+			if (WindowState& window = windows.at(id); window.lastFrame == frameCount && !window.hidden)
+				addLayer(id, window);
 		}
 		CloseMissingPopups();
 		for (const PopupState& popup : popups)
 		{
 			if (const auto found = windows.find(popup.id); found != windows.end() && found->second.lastFrame == frameCount)
-				addList(found->second.drawList);
+				addLayer(popup.id, found->second);
 		}
 		if (tooltipShown)
-			addList(windows.at(TooltipId).drawList);
+			addLayer(TooltipId, windows.at(TooltipId));
 		if (labeled)
-			addList(windows.at(DragLabelId).drawList);
+			addLayer(DragLabelId, windows.at(DragLabelId));
 		if (guided)
-			addList(dockGuideList);
+			addList(drawData, dockGuideList);
 
 		if (const auto active = windows.find(activeWindow); active != windows.end() && active->second.lastFrame != frameCount)
 			activeWindow = InvalidWidgetId;    // 닫혔다
@@ -478,6 +495,14 @@ namespace Reverie
 
 		const bool hidden = currentWindow != InvalidWidgetId && windows.at(currentWindow).hidden;
 		layout->Compute();
+		if (currentWindow != InvalidWidgetId && !windows.at(currentWindow).placed)
+		{
+			// 팝업과 툴팁의 자리는 내용의 크기를 알게 된 지금 정해졌다
+			const Rect& rect = layout->GetNodes().front().result.rect;
+			WindowState& window = windows.at(currentWindow);
+			window.detached = NeedsDetaching(currentWindow, rect);
+			window.drawList.SetFullClip(window.detached ? rect : GetDisplayRect());
+		}
 		layout->Draw(*currentDrawList);
 		for (const LayoutTree::Node& node : layout->GetNodes())
 		{
@@ -600,13 +625,19 @@ namespace Reverie
 
 	WidgetId Context::FindWindowAt(Vec2 _position, std::uint64_t _frame) const
 	{
+		// OS 창은 언제나 앱의 창보다 앞에 있다
+		WidgetId result = InvalidWidgetId;
 		for (auto id = windowOrder.rbegin(); id != windowOrder.rend(); ++id)
 		{
 			const WindowState& window = windows.at(*id);
-			if (window.lastFrame == _frame && window.hitRect.Contains(_position))
+			if (window.lastFrame != _frame || !window.hitRect.Contains(_position))
+				continue;
+			if (window.detached)
 				return *id;
+			if (result == InvalidWidgetId)
+				result = *id;
 		}
-		return InvalidWidgetId;
+		return result;
 	}
 
 	bool Context::WantsMouse(Vec2 _position) const
@@ -670,8 +701,10 @@ namespace Reverie
 		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 창과 팝업을 만들 수 있다");
 		WindowState& window = windows[_id];
 		RV_ASSERT(window.lastFrame != frameCount && "ID가 같은 창이나 팝업이 두 개 있다. 이름에 ##을 붙여 구별한다");
+		if (window.lastFrame + 1 != frameCount)
+			window.detached = false;    // 새로 열렸다. 자리가 정해지면 다시 따진다
 		window.lastFrame = frameCount;
-		window.drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
+		window.drawList.Reset(atlas->GetWhitePixel(), window.detached ? window.shown : GetDisplayRect());    // 위젯은 지난 프레임의 자리로 판정한다
 
 		outerLayers.push_back({ std::move(layout), inLayout, currentWindow, currentDrawList, treeDepth });
 		if (spareLayouts.empty())

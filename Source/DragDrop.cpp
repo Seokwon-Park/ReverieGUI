@@ -64,14 +64,14 @@ namespace Reverie
 		constexpr Vec2 Offset = { 12.0f, 16.0f };    // 커서가 글자를 가리지 않는 자리
 
 		const Vec2 mouse = input.mousePosition;
-		const Vec2 display = displaySize;
+		const Rect area = GetDisplayRect().Contains(mouse) ? GetDisplayRect() : GetScreenAt(mouse);
 		BeginFloating(DragLabelId,
 		{
 			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
 			.style = GetPopupStyle(theme),
-		}, [mouse, display, Offset](Vec2 _size)
+		}, [mouse, area, Offset](Vec2 _size)
 		{
-			return Vec2{ std::max(0.0f, std::min(mouse.x + Offset.x, display.x - _size.x)), std::max(0.0f, std::min(mouse.y + Offset.y, display.y - _size.y)) };
+			return Vec2{ std::max(area.x, std::min(mouse.x + Offset.x, area.Right() - _size.x)), std::max(area.y, std::min(mouse.y + Offset.y, area.Bottom() - _size.y)) };
 		});
 		AddTextBox(drag.label, dropAccepted ? theme.text : theme.textDim);    // 지금 떼면 받는 곳이 있는지 알려 준다
 		EndFloating();

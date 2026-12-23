@@ -13,30 +13,30 @@ namespace Reverie
 	{
 		constexpr float AnchorGap = 2.0f;
 
-		// 아래, 위 순서로 들어가는 곳을 찾는다. 둘 다 모자라면 화면 안으로 당긴다.
-		Vec2 PlaceNextTo(const Rect& _anchor, Vec2 _size, Vec2 _displaySize)
+		// 아래, 위 순서로 들어가는 곳을 찾는다. 둘 다 모자라면 _area 안으로 당긴다.
+		Vec2 PlaceNextTo(const Rect& _anchor, Vec2 _size, const Rect& _area)
 		{
 			const float below = _anchor.Bottom() + AnchorGap;
 			const float above = _anchor.y - AnchorGap - _size.y;
-			const float y = below + _size.y <= _displaySize.y || above < 0.0f ? below : above;
+			const float y = below + _size.y <= _area.Bottom() || above < _area.y ? below : above;
 			return
 			{
-				std::max(0.0f, std::min(_anchor.x, _displaySize.x - _size.x)),
-				std::max(0.0f, std::min(y, _displaySize.y - _size.y)),
+				std::max(_area.x, std::min(_anchor.x, _area.Right() - _size.x)),
+				std::max(_area.y, std::min(y, _area.Bottom() - _size.y)),
 			};
 		}
 
 		// 오른쪽, 왼쪽 순서로 들어가는 곳을 찾는다. _overlap만큼 겹쳐서 테두리가 두 겹으로 보이지 않게 한다.
 		// _rise만큼 올려서 첫 줄이 연 줄과 나란하게 한다.
-		Vec2 PlaceBeside(const Rect& _anchor, Vec2 _size, Vec2 _displaySize, float _overlap, float _rise)
+		Vec2 PlaceBeside(const Rect& _anchor, Vec2 _size, const Rect& _area, float _overlap, float _rise)
 		{
 			const float right = _anchor.Right() - _overlap;
 			const float left = _anchor.x + _overlap - _size.x;
-			const float x = right + _size.x <= _displaySize.x || left < 0.0f ? right : left;
+			const float x = right + _size.x <= _area.Right() || left < _area.x ? right : left;
 			return
 			{
-				std::max(0.0f, std::min(x, _displaySize.x - _size.x)),
-				std::max(0.0f, std::min(_anchor.y - _rise, _displaySize.y - _size.y)),
+				std::max(_area.x, std::min(x, _area.Right() - _size.x)),
+				std::max(_area.y, std::min(_anchor.y - _rise, _area.Bottom() - _size.y)),
 			};
 		}
 
@@ -97,20 +97,20 @@ namespace Reverie
 		// 하위 메뉴는 옆에 뜨므로 화면 높이를 다 써도 된다.
 		const Rect anchor = popup->anchor;
 		const bool submenu = popup->submenu;
-		const Vec2 display = context.GetDisplaySize();
+		const Rect area = context.GetFloatingArea({ anchor.x, anchor.y });
 		const float border = context.GetTheme().borderThickness;
-		const float space = submenu || anchor.IsEmpty() ? display.y : std::max(anchor.y, display.y - anchor.Bottom()) - AnchorGap;
+		const float space = submenu || anchor.IsEmpty() ? area.h : std::max(anchor.y - area.y, area.Bottom() - anchor.Bottom()) - AnchorGap;
 		const float maxHeight = std::max(0.0f, std::min(_desc.maxHeight, space) - border * 2.0f);
 
 		context.BeginFloating(id,
 		{
-			.width = Size::Fit(std::min(_desc.minWidth, display.x), display.x),
+			.width = Size::Fit(std::min(_desc.minWidth, area.w), area.w),
 			.direction = Direction::Column,
 			.padding = Padding::All(border),
 			.style = GetPopupStyle(context.GetTheme()),
 		}, [=, rise = border + _desc.padding.top](Vec2 _size)
 		{
-			return submenu ? PlaceBeside(anchor, _size, display, border, rise) : PlaceNextTo(anchor, _size, display);
+			return submenu ? PlaceBeside(anchor, _size, area, border, rise) : PlaceNextTo(anchor, _size, area);
 		});
 		body.emplace(context, "##Body", ScrollDesc{ .height = Size::Fit(0.0f, maxHeight), .padding = _desc.padding, .gap = _desc.gap, .style = { .rounding = context.GetTheme().rounding } });
 	}
@@ -334,15 +334,15 @@ namespace Reverie
 			return;
 
 		const Vec2 mouse = _context.GetInput().mousePosition;
-		const Vec2 display = _context.GetDisplaySize();
+		const Rect area = _context.GetFloatingArea(mouse);
 		const Theme& theme = _context.GetTheme();
 		_context.tooltipShown = true;
 		_context.BeginFloating(Context::TooltipId,
 		{
-			.width = Size::Fit(0.0f, std::min(MaxWidth, display.x)),
+			.width = Size::Fit(0.0f, std::min(MaxWidth, area.w)),
 			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
 			.style = GetPopupStyle(theme),
-		}, [mouse, display](Vec2 _size) { return PlaceNextTo({ mouse.x, mouse.y, 0.0f, CursorHeight }, _size, display); });
+		}, [mouse, area](Vec2 _size) { return PlaceNextTo({ mouse.x, mouse.y, 0.0f, CursorHeight }, _size, area); });
 		TextWrapped(_context, _text);
 		_context.EndFloating();
 	}

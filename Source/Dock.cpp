@@ -244,7 +244,7 @@ namespace Reverie
 		}
 
 		// 사용자가 보고 놓은 것은 지난 프레임의 화면이다
-		if (!input.IsReleased(MouseButton::Left) || !input.mouseInside || dockFrame + 1 != frameCount)
+		if (!input.IsReleased(MouseButton::Left) || !IsMovingOverDock())
 			return;
 		const std::vector<DockGuide> guides = GetGuides(*dock, input.mousePosition);
 		if (const DockGuide* guide = FindGuide(guides, input.mousePosition))
@@ -256,7 +256,7 @@ namespace Reverie
 
 	bool Context::DrawDockGuides()
 	{
-		if (movingWindow == InvalidWidgetId || activeId == InvalidWidgetId || !dragging || !input.IsDown(MouseButton::Left) || !input.mouseInside)
+		if (movingWindow == InvalidWidgetId || activeId == InvalidWidgetId || !dragging || !input.IsDown(MouseButton::Left) || !IsMovingOverDock())
 			return false;
 		if (dockFrame != frameCount || windows.at(movingWindow).docked)
 			return false;

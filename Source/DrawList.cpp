@@ -67,6 +67,23 @@ namespace Reverie
 		clipStack.assign(1, _fullClip);
 	}
 
+	void DrawList::SetFullClip(const Rect& _fullClip)
+	{
+		RV_ASSERT(clipStack.size() == 1 && "PushClipRect 안에서는 바깥 클립을 바꿀 수 없다");
+		clipStack.front() = _fullClip;
+	}
+
+	void DrawList::MoveOrigin(const Rect& _area)
+	{
+		for (Vertex& vertex : vertices)
+			vertex.position = { vertex.position.x - _area.x, vertex.position.y - _area.y };
+		for (DrawCommand& command : commands)
+		{
+			const Rect& clip = command.clipRect;
+			command.clipRect = Rect{ clip.x - _area.x, clip.y - _area.y, clip.w, clip.h }.Intersect({ 0.0f, 0.0f, _area.w, _area.h });
+		}
+	}
+
 	void DrawList::PushClipRect(const Rect& _rect)
 	{
 		clipStack.push_back(_rect.Intersect(clipStack.back()));

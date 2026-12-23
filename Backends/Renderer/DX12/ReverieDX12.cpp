@@ -90,17 +90,25 @@ namespace Reverie
 			std::vector<ComPtr<ID3D12Resource>> retained;       // 이 프레임이 끝날 때까지만 필요한 것
 		};
 
+		// OS 창 하나
+		struct Target
+		{
+			std::vector<Frame> frames;
+			std::size_t        frameIndex = 0;
+		};
+
 		ComPtr<ID3D12Device>        device;
 		ComPtr<ID3D12RootSignature> rootSignature;
 		ComPtr<ID3D12PipelineState> pipeline;
 		UINT                        descriptorSize = 0;
-		std::vector<Frame>          frames;
-		std::size_t                 frameIndex = 0;
+		std::uint32_t               framesInFlight = 0;
+		std::vector<Target>         targets;
 
 		std::unordered_map<TextureId, ComPtr<ID3D12Resource>>           libraryTextures;
 		std::unordered_map<TextureId, D3D12_GPU_DESCRIPTOR_HANDLE>      boundTextures;    // 이번 프레임의 힙에 넣은 것
 
 		bool CreatePipeline(const DX12RendererDesc& _desc);
+		Frame& BeginFrame(std::uint32_t _target);
 		void ProcessRequest(const TextureRequest& _request, Frame& _frame, ID3D12GraphicsCommandList* _commandList);
 		bool EnsureBuffer(Buffer& _buffer, std::uint32_t _count, std::uint32_t _stride);
 		bool UploadGeometry(const DrawData& _drawData, Frame& _frame);
@@ -120,7 +128,7 @@ namespace Reverie
 		auto created = std::make_unique<Impl>();
 		created->device = _desc.device;
 		created->descriptorSize = _desc.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-		created->frames.resize(_desc.framesInFlight);
+		created->framesInFlight = _desc.framesInFlight;
 		if (!created->CreatePipeline(_desc))
 			return false;
 
@@ -381,15 +389,24 @@ namespace Reverie
 		_commandList->IASetIndexBuffer(&indexView);
 	}
 
-	void DX12Renderer::Render(const DrawData& _drawData, ID3D12GraphicsCommandList* _commandList)
+	DX12Renderer::Impl::Frame& DX12Renderer::Impl::BeginFrame(std::uint32_t _target)
+	{
+		if (_target >= targets.size())
+			targets.resize(_target + 1);
+		Target& target = targets[_target];
+		target.frames.resize(framesInFlight);
+		target.frameIndex = (target.frameIndex + 1) % framesInFlight;
+		return target.frames[target.frameIndex];
+	}
+
+	void DX12Renderer::Render(const DrawData& _drawData, ID3D12GraphicsCommandList* _commandList, std::uint32_t _target)
 	{
 		RV_ASSERT(impl && "Initialize를 먼저 불러야 한다");
 		RV_ASSERT(_commandList != nullptr);
 		if (!impl)
 			return;
 
-		impl->frameIndex = (impl->frameIndex + 1) % impl->frames.size();
-		Impl::Frame& frame = impl->frames[impl->frameIndex];
+		Impl::Frame& frame = impl->BeginFrame(_target);
 		frame.retained.clear();
 
 		for (const TextureRequest& request : _drawData.textureRequests)

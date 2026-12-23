@@ -108,6 +108,13 @@ namespace Reverie
 			std::vector<Texture> replaced;
 		};
 
+		// OS 창 하나
+		struct Target
+		{
+			std::vector<Frame> frames;
+			std::size_t        frameIndex = 0;
+		};
+
 		Functions                        vk;
 		VkDevice                         device = VK_NULL_HANDLE;
 		VkPhysicalDeviceMemoryProperties memoryProperties = {};
@@ -115,9 +122,9 @@ namespace Reverie
 		VkDescriptorSetLayout            setLayout = VK_NULL_HANDLE;
 		VkPipelineLayout                 pipelineLayout = VK_NULL_HANDLE;
 		VkPipeline                       pipeline = VK_NULL_HANDLE;
-		std::vector<Frame>               frames;
-		std::size_t                      frameIndex = 0;
-		bool                             geometryReady = false;    // Prepare가 이번 프레임을 그릴 준비를 마쳤다
+		std::uint32_t                    framesInFlight = 0;
+		std::vector<Target>              targets;
+		const Frame*                     preparedFrame = nullptr;    // Prepare가 그릴 준비를 마친 것. 그릴 것이 없으면 nullptr
 
 		std::unordered_map<TextureId, Texture>         libraryTextures;
 		std::unordered_map<TextureId, VkDescriptorSet> boundTextures;    // 이번 프레임의 것
@@ -130,6 +137,7 @@ namespace Reverie
 		void          DestroyBuffer(Buffer& _buffer) const;
 		bool          CreateTexture(Texture& _texture, std::uint32_t _width, std::uint32_t _height) const;
 		void          DestroyTexture(Texture& _texture) const;
+		Frame&        BeginFrame(std::uint32_t _target);
 		void          ReleaseFinished(Frame& _frame) const;
 		void          ProcessRequest(const TextureRequest& _request, Frame& _frame, VkCommandBuffer _commandBuffer);
 		bool          EnsureBuffer(Buffer& _buffer, std::uint32_t _count, std::uint32_t _stride, VkBufferUsageFlags _usage) const;
@@ -161,7 +169,7 @@ namespace Reverie
 		auto created = std::make_unique<Impl>();
 		created->vk = functions;
 		created->device = _desc.device;
-		created->frames.resize(_desc.framesInFlight);
+		created->framesInFlight = _desc.framesInFlight;
 		getMemoryProperties(_desc.physicalDevice, &created->memoryProperties);
 		if (!created->CreatePipeline(_desc))
 			return false;
@@ -172,12 +180,15 @@ namespace Reverie
 
 	VulkanRenderer::Impl::~Impl()
 	{
-		for (Frame& frame : frames)
+		for (Target& target : targets)
 		{
-			ReleaseFinished(frame);
-			DestroyBuffer(frame.vertices);
-			DestroyBuffer(frame.indices);
-			vk.DestroyDescriptorPool(device, frame.descriptors, nullptr);    // VK_NULL_HANDLE은 무시한다
+			for (Frame& frame : target.frames)
+			{
+				ReleaseFinished(frame);
+				DestroyBuffer(frame.vertices);
+				DestroyBuffer(frame.indices);
+				vk.DestroyDescriptorPool(device, frame.descriptors, nullptr);    // VK_NULL_HANDLE은 무시한다
+			}
 		}
 		for (auto& [id, texture] : libraryTextures)
 			DestroyTexture(texture);
@@ -585,22 +596,32 @@ namespace Reverie
 		return true;
 	}
 
-	void VulkanRenderer::Prepare(const DrawData& _drawData, VkCommandBuffer _commandBuffer)
+	VulkanRenderer::Impl::Frame& VulkanRenderer::Impl::BeginFrame(std::uint32_t _target)
+	{
+		if (_target >= targets.size())
+			targets.resize(_target + 1);
+		Target& target = targets[_target];
+		target.frames.resize(framesInFlight);
+		target.frameIndex = (target.frameIndex + 1) % framesInFlight;
+		return target.frames[target.frameIndex];
+	}
+
+	void VulkanRenderer::Prepare(const DrawData& _drawData, VkCommandBuffer _commandBuffer, std::uint32_t _target)
 	{
 		RV_ASSERT(impl && "Initialize를 먼저 불러야 한다");
 		RV_ASSERT(_commandBuffer != VK_NULL_HANDLE);
 		if (!impl)
 			return;
 
-		impl->frameIndex = (impl->frameIndex + 1) % impl->frames.size();
-		Impl::Frame& frame = impl->frames[impl->frameIndex];
+		Impl::Frame& frame = impl->BeginFrame(_target);
 		impl->ReleaseFinished(frame);
 
 		for (const TextureRequest& request : _drawData.textureRequests)
 			impl->ProcessRequest(request, frame, _commandBuffer);
 
-		impl->geometryReady = !_drawData.lists.empty() && _drawData.displaySize.x > 0.0f && _drawData.displaySize.y > 0.0f
+		const bool ready = !_drawData.lists.empty() && _drawData.displaySize.x > 0.0f && _drawData.displaySize.y > 0.0f
 			&& impl->UploadGeometry(_drawData, frame) && impl->WriteDescriptors(_drawData, frame);
+		impl->preparedFrame = ready ? &frame : nullptr;
 	}
 
 	void VulkanRenderer::Impl::BindPipeline(Vec2 _displaySize, const Frame& _frame, VkCommandBuffer _commandBuffer) const
@@ -618,11 +639,11 @@ namespace Reverie
 	void VulkanRenderer::Render(const DrawData& _drawData, VkCommandBuffer _commandBuffer)
 	{
 		RV_ASSERT(impl && "Initialize를 먼저 불러야 한다");
-		if (!impl || !impl->geometryReady)
+		if (!impl || impl->preparedFrame == nullptr)
 			return;
 
 		const Functions& vk = impl->vk;
-		impl->BindPipeline(_drawData.displaySize, impl->frames[impl->frameIndex], _commandBuffer);
+		impl->BindPipeline(_drawData.displaySize, *impl->preparedFrame, _commandBuffer);
 
 		std::uint32_t indexOffset = 0;
 		std::uint32_t vertexOffset = 0;
