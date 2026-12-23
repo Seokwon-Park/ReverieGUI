@@ -516,6 +516,13 @@ namespace Reverie
 		_context.CloseBox();
 	}
 
+	void Image(Context& _context, TextureId _texture, Size _width, Size _height)
+	{
+		const BoxScope box(_context, { .width = _width, .height = _height });
+		if (_texture != InvalidTexture)
+			_context.SetBoxDrawing([_texture](DrawList& _draw, const Rect& _rect) { _draw.AddImage(_texture, _rect); });
+	}
+
 	bool Button(Context& _context, std::string_view _label, Size _width)
 	{
 		const Theme& theme = _context.GetTheme();

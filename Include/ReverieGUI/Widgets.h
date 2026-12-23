@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "ReverieGUI/Layout.h"
+#include "ReverieGUI/Texture.h"
 #include "ReverieGUI/Theme.h"
 #include "ReverieGUI/Types.h"
 #include "ReverieGUI/WidgetId.h"
@@ -103,6 +104,10 @@ namespace Reverie
 
 	// 남은 공간을 차지하는 빈칸. 뒤에 오는 형제를 끝으로 민다.
 	void Spacer(Context& _context, float _weight = 1.0f);
+
+	// 앱의 텍스처를 상자에 꽉 차게 늘려 그린다. 번호는 백엔드의 ToTextureId로 얻는다.
+	// InvalidTexture면 자리만 차지한다. 누를 수 있게 하려면 ID를 준 BoxScope로 감싼다.
+	void Image(Context& _context, TextureId _texture, Size _width, Size _height);
 
 	// 이번 프레임에 클릭됐으면 true. 버튼 안에서 누르고 안에서 떼야 클릭이다.
 	// 높이는 글자에 맞춘다. 폭이 글자보다 좁으면 앞부분부터 보이고 나머지는 잘린다.

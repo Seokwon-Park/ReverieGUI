@@ -86,6 +86,43 @@ TEST(MouseDelta, AddsUpWithinFrameAndIgnoresEntering)
 
 // ---------------------------------------------------------------- Checkbox
 
+TEST(Image, FillsItsBoxAndSkipsMissingTexture)
+{
+	constexpr TextureId Texture = 7;
+
+	Context context;
+	Frame(context, [&]
+	{
+		Image(context, InvalidTexture, Size::Fixed(30), Size::Fixed(20));
+		Image(context, Texture, Size::Grow(), Size::Fixed(40));
+	});
+
+	int images = 0;
+	for (const DrawList* list : context.GetDrawData().lists)
+	{
+		for (const DrawCommand& command : list->GetCommands())
+		{
+			REQUIRE(command.texture != InvalidTexture);
+			if (command.texture != Texture)
+				continue;
+			++images;
+			REQUIRE(command.indexCount == 6);
+			float left = 1e9f, top = 1e9f, right = 0.0f, bottom = 0.0f;
+			for (std::uint32_t i = 0; i < command.indexCount; ++i)
+			{
+				const Vec2 at = list->GetVertices()[list->GetIndices()[command.firstIndex + i]].position;
+				left = std::min(left, at.x);
+				top = std::min(top, at.y);
+				right = std::max(right, at.x);
+				bottom = std::max(bottom, at.y);
+			}
+			CHECK(left == 100.0f && right == 312.0f);
+			CHECK(top == 120.0f && bottom == 160.0f);    // 텍스처가 없는 것도 자리는 차지한다
+		}
+	}
+	CHECK(images == 1);
+}
+
 TEST(Checkbox, TogglesOnceFromBoxOrLabel)
 {
 	Test::TestContext context;
