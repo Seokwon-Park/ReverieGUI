@@ -205,7 +205,7 @@ namespace Reverie
 		constexpr float CursorHeight = 20.0f;
 
 		const WidgetId widget = _context.GetLastWidgetId();
-		if (widget == InvalidWidgetId || _context.hotId != widget || _context.hotTime < _context.GetTheme().tooltipDelay || _context.tooltipShown)
+		if (widget == InvalidWidgetId || _context.hoveredId != widget || _context.hoveredTime < _context.GetTheme().tooltipDelay || _context.tooltipShown)
 			return;
 
 		const Vec2 mouse = _context.GetInput().mousePosition;

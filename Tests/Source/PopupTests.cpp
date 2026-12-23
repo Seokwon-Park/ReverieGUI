@@ -480,5 +480,5 @@ TEST(Tooltip, WorksOnComboButNotOnItsItems)
 	desk.Click(150, 105);
 	desk.Move(150, 122);
 	CHECK(desk.context.IsPopupOpen(HashId("##Popup", combo)) && last == combo);
-	CHECK(desk.context.GetHotId() != combo);
+	CHECK(desk.context.GetHoveredId() != combo);
 }

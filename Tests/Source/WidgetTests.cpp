@@ -40,7 +40,7 @@ namespace
 			_frame();
 			if (first)
 			{
-				_frame();    // hot이 되는 프레임
+				_frame();    // hovered가 되는 프레임
 				_context.AddMouseButton(MouseButton::Left, true);
 				_frame();
 				first = false;

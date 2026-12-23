@@ -475,7 +475,7 @@ namespace Reverie
 	{
 		const Theme& theme = context.GetTheme();
 		const bool held = context.GetActiveId() == barId;
-		const Color color = held ? theme.controlHeld : context.GetHotId() == barId ? theme.controlHovered : theme.control;
+		const Color color = held ? theme.controlHeld : context.GetHoveredId() == barId ? theme.controlHovered : theme.control;
 		const float thickness = std::max(2.0f, theme.scrollbarWidth - 4.0f);
 
 		const BoxScope column(context, { .height = Size::Grow(), .padding = Padding::Symmetric(0.0f, barInset) });

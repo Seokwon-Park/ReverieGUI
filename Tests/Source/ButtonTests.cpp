@@ -227,7 +227,7 @@ TEST(Button, MouseLeaveClearsHover)
 	CHECK(Frame(context).hovered);
 	context.AddMouseLeave();
 	CHECK(!Frame(context).hovered);
-	CHECK(context.GetHotId() == InvalidWidgetId);
+	CHECK(context.GetHoveredId() == InvalidWidgetId);
 }
 
 TEST(Button, WidgetDrawsAndReturnsClick)

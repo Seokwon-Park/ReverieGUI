@@ -71,7 +71,7 @@ namespace Reverie
 
 	// 한 프레임에 다 처리하면 뜻이 사라지는 이벤트는 남겨 두고 다음 프레임에 처리한다.
 	//   누름 -> 뗌      같은 프레임이면 눌린 적이 없는 것처럼 보인다
-	//   이동 -> 누름    위젯은 한 프레임 먼저 hot이 되어야 눌린다
+	//   이동 -> 누름    위젯은 한 프레임 먼저 hovered가 되어야 눌린다
 	//   누름 -> 이동    누른 위치가 아니라 옮긴 위치에서 누른 것이 된다
 	//   스크롤 -> 누름  마우스 아래의 위젯이 바뀌었으므로 이동과 같다. 창이 열리거나 움직였을 때도 그렇다
 	//   누름 <-> 글자   누르면 포커스가 옮겨 가므로 글자가 엉뚱한 위젯에 들어간다
@@ -254,7 +254,7 @@ namespace Reverie
 		dragScrolled = false;
 		focusSeen = false;
 		focusOrder.clear();
-		nextHotId = InvalidWidgetId;
+		nextHoveredId = InvalidWidgetId;
 		activeSeen = false;
 		mouseCursor = MouseCursor::Arrow;
 		lastWidgetId = InvalidWidgetId;
@@ -289,9 +289,9 @@ namespace Reverie
 		// 뗀 프레임까지는 active를 유지해야 위젯이 클릭을 알 수 있으므로 여기서 푼다.
 		// 누르고 있는 위젯이 화면에서 사라졌을 때도 푼다.
 		UpdateFocus();
-		const bool stays = nextHotId == hotId && std::ranges::find(input.mouseDown, true) == input.mouseDown.end();
-		hotTime = stays ? hotTime + deltaTime : 0.0f;
-		hotId = nextHotId;
+		const bool stays = nextHoveredId == hoveredId && std::ranges::find(input.mouseDown, true) == input.mouseDown.end();
+		hoveredTime = stays ? hoveredTime + deltaTime : 0.0f;
+		hoveredId = nextHoveredId;
 		if (!activeSeen || !input.IsDown(MouseButton::Left))
 			activeId = InvalidWidgetId;
 		if (activeId == InvalidWidgetId)
@@ -363,10 +363,10 @@ namespace Reverie
 		const bool available = activeId == _id || (activeId == InvalidWidgetId && (!down || pressed));
 
 		if (mouseOver && available)
-			nextHotId = _id;
+			nextHoveredId = _id;
 
 		// 이번 프레임에 위에 다른 위젯이 겹쳐 있는지는 아직 모른다. 그래서 지난 프레임의 결과로 판정한다.
-		const bool hovered = mouseOver && available && hotId == _id;
+		const bool hovered = mouseOver && available && hoveredId == _id;
 		if (hovered && pressed)
 		{
 			activeId = _id;

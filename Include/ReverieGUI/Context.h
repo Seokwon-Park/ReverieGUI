@@ -213,7 +213,7 @@ namespace Reverie
 
 		// 상태 조회
 		[[nodiscard]] const InputState& GetInput() const { return input; }
-		[[nodiscard]] WidgetId      GetHotId() const { return hotId; }         // 마우스 아래의 위젯
+		[[nodiscard]] WidgetId      GetHoveredId() const { return hoveredId; }   // 지금 누르면 눌리는 위젯. 겹쳐 있으면 맨 위의 것 하나다
 		[[nodiscard]] WidgetId      GetActiveId() const { return activeId; }   // 누르고 있는 위젯. 뗀 프레임까지 유지된다
 		[[nodiscard]] bool          IsInFrame() const { return inFrame; }
 		[[nodiscard]] std::uint64_t GetFrameCount() const { return frameCount; }   // 지금까지 시작한 프레임 수
@@ -316,8 +316,8 @@ namespace Reverie
 		InputState              input;
 
 		std::vector<WidgetId> idStack = { InvalidWidgetId };
-		WidgetId              hotId = InvalidWidgetId;       // 지난 프레임에 확정된 것
-		WidgetId              nextHotId = InvalidWidgetId;   // 이번 프레임의 후보. 마지막 것이 이긴다
+		WidgetId              hoveredId = InvalidWidgetId;       // 지난 프레임에 확정된 것
+		WidgetId              nextHoveredId = InvalidWidgetId;   // 이번 프레임의 후보. 마지막 것이 이긴다
 		WidgetId              activeId = InvalidWidgetId;
 		bool                  activeSeen = false;            // active 위젯이 이번 프레임에도 불렸는지
 		double                activeValue = 0.0;
@@ -356,7 +356,7 @@ namespace Reverie
 		std::unordered_map<WidgetId, ScrollState> scrolls;
 		std::unordered_map<WidgetId, bool>        expanded;
 		int                                       treeDepth = 0;          // 지금 층에서 열려 있는 TreeScope의 수
-		bool                                      contentMoved = false;   // 지난 프레임에 스크롤이나 창이 움직여서 hotId가 낡았다
+		bool                                      contentMoved = false;   // 지난 프레임에 스크롤이나 창이 움직여서 hoveredId가 낡았다
 		bool                                      pressWaited = false;    // 그 때문에 누름을 한 번 미뤘다
 
 		std::unordered_map<WidgetId, WindowState> windows;                             // 닫힌 창도 위치를 기억한다
@@ -369,7 +369,7 @@ namespace Reverie
 		MouseCursor                               mouseCursor = MouseCursor::Arrow;
 
 		WidgetId    lastWidgetId = InvalidWidgetId;
-		float       hotTime = 0.0f;         // hotId가 바뀌거나 무언가 누른 뒤로 지난 시간
+		float       hoveredTime = 0.0f;         // hoveredId가 바뀌거나 무언가 누른 뒤로 지난 시간
 		bool        tooltipShown = false;
 		Vec2        rightPressPosition;
 		MouseTarget rightPressTarget;
