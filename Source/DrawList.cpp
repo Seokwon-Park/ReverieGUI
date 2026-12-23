@@ -49,6 +49,8 @@ namespace Reverie
 			}
 		}
 
+		Color WithoutAlpha(Color _color) { return { _color.rgba & 0x00FFFFFFu }; }
+
 		float ClampRounding(const Rect& _rect, float _rounding)
 		{
 			const float radius = std::min(_rounding, std::min(_rect.w, _rect.h) * 0.5f);
@@ -143,6 +145,116 @@ namespace Reverie
 		AddQuad(white.texture, _rect, { white.uv.x, white.uv.y, 0.0f, 0.0f }, _from);
 		vertices[base + (_direction == Direction::Row ? 1 : 3)].color = _to;
 		vertices[base + 2].color = _to;
+	}
+
+	bool DrawList::BuildPath(std::span<const Vec2> _points, bool _closed)
+	{
+		// 겹친 점은 방향이 없다
+		constexpr float MinDistanceSq = 0.0001f;
+		outline.clear();
+		for (const Vec2& point : _points)
+		{
+			if (outline.empty() || Vec2::DistanceSq(outline.back(), point) > MinDistanceSq)
+				outline.push_back(point);
+		}
+		while (_closed && outline.size() > 1 && Vec2::DistanceSq(outline.back(), outline.front()) <= MinDistanceSq)
+			outline.pop_back();
+
+		const std::size_t count = outline.size();
+		if (count < 2)
+			return false;
+
+		Vec2 low = outline[0];
+		Vec2 high = outline[0];
+		for (const Vec2& point : outline)
+		{
+			low = Vec2::Min(low, point);
+			high = Vec2::Max(high, point);
+		}
+		const Rect& clip = clipStack.back();
+		if (clip.IsEmpty() || high.x < clip.x || low.x > clip.Right() || high.y < clip.y || low.y > clip.Bottom())
+			return false;
+
+		const auto getNormal = [this](std::size_t _from, std::size_t _to)
+		{
+			const Vec2 direction = (outline[_to] - outline[_from]).Normalized();
+			return Vec2(-direction.y, direction.x);
+		};
+		pathOffsets.clear();
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			const bool hasBefore = _closed || i > 0;
+			const bool hasAfter = _closed || i + 1 < count;
+			const Vec2 before = hasBefore ? getNormal((i + count - 1) % count, i) : getNormal(i, i + 1);
+			const Vec2 after = hasAfter ? getNormal(i, (i + 1) % count) : before;
+
+			// 꺾인 곳에서도 양쪽 선의 폭이 같도록 늘린다. 뾰족한 곳은 끝없이 길어지므로 2배까지만 늘린다.
+			const Vec2 sum = before + after;
+			const float lengthSq = sum.LengthSq();
+			const float scale = lengthSq > 1.0f ? 2.0f / lengthSq : 2.0f / std::max(std::sqrt(lengthSq), 0.001f);
+			pathOffsets.push_back(lengthSq > 0.0001f ? sum * scale : after);
+		}
+		return true;
+	}
+
+	void DrawList::AddLine(Vec2 _from, Vec2 _to, Color _color, float _thickness)
+	{
+		const Vec2 points[] = { _from, _to };
+		AddPolyline(points, _color, _thickness);
+	}
+
+	void DrawList::AddPolyline(std::span<const Vec2> _points, Color _color, float _thickness, bool _closed)
+	{
+		if (_color.A() == 0 || _thickness <= 0.0f || !BuildPath(_points, _closed))
+			return;
+
+		// 선을 가로질러 [투명, 불투명, 불투명, 투명]의 네 점을 두고 다음 점의 것과 잇는다
+		const float half = std::max(_thickness, 1.0f) * 0.5f;
+		const Color edge = WithoutAlpha(_color);
+		const Index base = static_cast<Index>(vertices.size());
+		const Index count = static_cast<Index>(outline.size());
+		for (Index i = 0; i < count; ++i)
+		{
+			vertices.push_back({ outline[i] - pathOffsets[i] * (half + 0.5f), white.uv, edge });
+			vertices.push_back({ outline[i] - pathOffsets[i] * (half - 0.5f), white.uv, _color });
+			vertices.push_back({ outline[i] + pathOffsets[i] * (half - 0.5f), white.uv, _color });
+			vertices.push_back({ outline[i] + pathOffsets[i] * (half + 0.5f), white.uv, edge });
+		}
+		for (Index i = 0; i < (_closed ? count : count - 1); ++i)
+		{
+			const Index current = base + i * 4;
+			const Index next = base + (i + 1) % count * 4;
+			for (Index side = 0; side < 3; ++side)
+				AddIndices(white.texture, { current + side, next + side, next + side + 1, current + side, next + side + 1, current + side + 1 });
+		}
+	}
+
+	void DrawList::AddConvexFilled(std::span<const Vec2> _points, Color _color)
+	{
+		if (_color.A() == 0 || _points.size() < 3 || !BuildPath(_points, true) || outline.size() < 3)
+			return;
+
+		float area = 0.0f;
+		for (std::size_t i = 0; i < outline.size(); ++i)
+			area += Vec2::Cross(outline[i], outline[(i + 1) % outline.size()]);
+		const float outward = area > 0.0f ? -0.5f : 0.5f;    // 도는 방향에 따라 pathOffsets가 안쪽이나 바깥쪽을 본다
+
+		const Color edge = WithoutAlpha(_color);
+		const Index base = static_cast<Index>(vertices.size());
+		const Index count = static_cast<Index>(outline.size());
+		for (Index i = 0; i < count; ++i)
+		{
+			vertices.push_back({ outline[i] - pathOffsets[i] * outward, white.uv, _color });
+			vertices.push_back({ outline[i] + pathOffsets[i] * outward, white.uv, edge });
+		}
+		for (Index i = 1; i + 1 < count; ++i)
+			AddIndices(white.texture, { base, base + i * 2, base + (i + 1) * 2 });
+		for (Index i = 0; i < count; ++i)
+		{
+			const Index current = base + i * 2;
+			const Index next = base + (i + 1) % count * 2;
+			AddIndices(white.texture, { current, next, next + 1, current, next + 1, current + 1 });
+		}
 	}
 
 	void DrawList::AddImage(TextureId _texture, const Rect& _rect, const Rect& _uv, Color _tint)

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "ReverieGUI/ReverieGUI.h"
@@ -309,4 +310,92 @@ TEST(DrawList, GradientChangesAlongDirection)
 	CHECK(list.IsEmpty());
 	list.AddRectGradient(Box, Transparent, Black, Direction::Row);
 	CHECK(!list.IsEmpty());
+}
+
+namespace
+{
+	// 흐려지는 가장자리까지 색의 짙기로 센 넓이. 삼각형 안에서는 세 점의 평균이다.
+	float CoveredArea(const DrawList& _list)
+	{
+		const auto vertices = _list.GetVertices();
+		const auto indices = _list.GetIndices();
+		float area = 0.0f;
+		for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+		{
+			const Vertex& a = vertices[indices[i]];
+			const Vertex& b = vertices[indices[i + 1]];
+			const Vertex& c = vertices[indices[i + 2]];
+			const float alpha = static_cast<float>(a.color.A() + b.color.A() + c.color.A()) / (3.0f * 255.0f);
+			area += std::abs(Vec2::Cross(b.position - a.position, c.position - a.position)) * 0.5f * alpha;
+		}
+		return area;
+	}
+}
+
+TEST(DrawList, LineCoversLengthTimesThickness)
+{
+	DrawList list = MakeList();
+	list.AddLine({ 100, 100 }, { 160, 180 }, White, 4.0f);    // 길이 100
+	CHECK(IsNear(CoveredArea(list), 400.0f, 1.0f));
+	CHECK(IsConsistent(list));
+
+	DrawList thin = MakeList();
+	thin.AddLine({ 100, 100 }, { 200, 100 }, White, 0.2f);
+	CHECK(IsNear(CoveredArea(thin), 100.0f, 1.0f));    // 1픽셀보다 가늘어지지 않는다
+}
+
+TEST(DrawList, ClosedPolylineKeepsWidthAtCorners)
+{
+	const Vec2 square[] = { { 100, 100 }, { 200, 100 }, { 200, 200 }, { 100, 200 } };
+	DrawList list = MakeList();
+	list.AddPolyline(square, White, 2.0f, true);
+	CHECK(IsNear(CoveredArea(list), 102.0f * 102.0f - 98.0f * 98.0f, 1.0f));
+	CHECK(AllVerticesInside(list, { 98.5f, 98.5f, 103, 103 }));
+
+	const Vec2 repeated[] = { { 100, 100 }, { 100, 100 }, { 200, 100 }, { 200, 200 }, { 200, 200 }, { 100, 200 }, { 100, 100 } };
+	DrawList same = MakeList();
+	same.AddPolyline(repeated, White, 2.0f, true);    // 겹친 점은 없는 것과 같다
+	CHECK(same.GetVertices().size() == list.GetVertices().size());
+	CHECK(IsNear(CoveredArea(same), CoveredArea(list), 0.01f));
+}
+
+TEST(DrawList, SharpPolylineCornerIsLimited)
+{
+	const Vec2 spike[] = { { 100, 100 }, { 300, 101 }, { 100, 102 } };
+	DrawList list = MakeList();
+	list.AddPolyline(spike, White, 4.0f);
+	CHECK(AllVerticesInside(list, { 90, 90, 220, 22 }));
+
+	const Vec2 back[] = { { 100, 100 }, { 300, 100 }, { 100, 100 } };
+	DrawList turned = MakeList();
+	turned.AddPolyline(back, White, 4.0f);
+	CHECK(AllVerticesInside(turned, { 90, 90, 220, 22 }));
+}
+
+TEST(DrawList, ConvexFillIgnoresWinding)
+{
+	const Vec2 clockwise[] = { { 100, 100 }, { 200, 100 }, { 100, 200 } };
+	const Vec2 counterClockwise[] = { { 100, 100 }, { 100, 200 }, { 200, 100 } };
+	for (const std::span<const Vec2> points : { std::span<const Vec2>(clockwise), std::span<const Vec2>(counterClockwise) })
+	{
+		DrawList list = MakeList();
+		list.AddConvexFilled(points, White);
+		CHECK(IsNear(CoveredArea(list), 5000.0f, 5.0f));
+		CHECK(IsConsistent(list));
+	}
+}
+
+TEST(DrawList, InvisiblePathsAddNothing)
+{
+	DrawList list = MakeList();
+	const Vec2 same[] = { { 10, 10 }, { 10, 10 }, { 10, 10 } };
+	const Vec2 outside[] = { { -50, 10 }, { -10, 10 }, { -10, 50 } };
+	list.AddPolyline(same, White, 2.0f, true);
+	list.AddPolyline({}, White);
+	list.AddConvexFilled(same, White);
+	list.AddPolyline(outside, White);
+	list.AddConvexFilled(outside, White);
+	list.AddLine({ 0, 0 }, { 10, 10 }, Transparent);
+	CHECK(list.IsEmpty());
+	CHECK(list.GetVertices().empty());
 }

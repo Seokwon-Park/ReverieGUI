@@ -61,6 +61,13 @@ namespace Reverie
 		void AddRectFilled(const Rect& _rect, Color _color, float _rounding = 0.0f);
 		void AddRect(const Rect& _rect, Color _color, float _rounding = 0.0f, float _thickness = 1.0f);
 		void AddRectGradient(const Rect& _rect, Color _from, Color _to, Direction _direction);    // Row면 왼쪽에서 오른쪽, Column이면 위에서 아래로 바뀐다
+
+		// 선과 다각형. 사각형과 달리 비스듬해도 계단이 보이지 않게 가장자리 1픽셀이 흐려진다.
+		// 선은 점들의 가운데를 지나고 1픽셀보다 가늘어지지 않는다. _closed면 끝점과 첫 점도 잇는다.
+		void AddLine(Vec2 _from, Vec2 _to, Color _color, float _thickness = 1.0f);
+		void AddPolyline(std::span<const Vec2> _points, Color _color, float _thickness = 1.0f, bool _closed = false);
+		void AddConvexFilled(std::span<const Vec2> _points, Color _color);    // 볼록해야 한다. 도는 방향은 상관없다
+
 		void AddImage(TextureId _texture, const Rect& _rect, const Rect& _uv = { 0.0f, 0.0f, 1.0f, 1.0f }, Color _tint = White);
 
 		// UTF-8 텍스트. _topLeft는 첫 줄의 왼쪽 위이고 '\n'으로 줄을 바꾼다.
@@ -79,6 +86,7 @@ namespace Reverie
 		// 배칭 규칙은 여기에만 있다. 텍스처나 클립이 바뀔 때만 명령을 새로 만든다.
 		void AddIndices(TextureId _texture, std::initializer_list<Index> _indices);
 		void AddQuad(TextureId _texture, const Rect& _rect, const Rect& _uv, Color _color);
+		[[nodiscard]] bool BuildPath(std::span<const Vec2> _points, bool _closed);    // outline에 점을, pathOffsets에 옆으로 1픽셀 가는 벡터를 채운다
 
 		WhitePixel               white;
 		std::vector<Vertex>      vertices;
@@ -87,6 +95,7 @@ namespace Reverie
 		std::vector<Rect>        clipStack = { Rect{} };
 		std::vector<Vec2>        outline;        // 둥근 사각형을 만들 때 쓰는 임시 꼭짓점
 		std::vector<Vec2>        innerOutline;
+		std::vector<Vec2>        pathOffsets;
 	};
 
 	// ---------------------------------------------------------------- DrawData
