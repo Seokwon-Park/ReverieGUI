@@ -442,6 +442,26 @@ TEST(Tooltip, AppearsAfterResting)
 	CHECK(!isShown());
 }
 
+TEST(Tooltip, DelayComesFromTheme)
+{
+	Test::TestContext context;
+	context.GetTheme().tooltipDelay = 0.1f;
+	const auto frame = [&](float _delta)
+	{
+		context.BeginFrame(_delta, { 800, 600 });
+		(void)Button(context, "A", Rect{ 100, 100, 50, 20 });
+		Tooltip(context, "A");
+		context.EndFrame();
+	};
+	context.AddMousePosition({ 120, 110 });
+	frame(0.0f);
+	frame(0.05f);
+	CHECK(context.GetDrawData().lists.size() == 1);
+	frame(0.1f);
+	frame(0.0f);
+	CHECK(context.GetDrawData().lists.size() == 2);
+}
+
 TEST(Tooltip, WorksOnComboButNotOnItsItems)
 {
 	Desk desk;

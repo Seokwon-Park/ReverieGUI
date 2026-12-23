@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "ReverieGUI/Layout.h"
+#include "ReverieGUI/Theme.h"
 #include "ReverieGUI/Types.h"
 #include "ReverieGUI/WidgetId.h"
 
@@ -32,6 +33,29 @@ namespace Reverie
 
 	private:
 		Context& context;
+	};
+
+	// 범위 안에서 바꾼 테마를 범위가 끝날 때 되돌린다. 중간에 return해도 된다.
+	//   {
+	//       ThemeScope theme(context);
+	//       theme->control = Color::FromBytes(150, 60, 55);
+	//       if (Button(context, "삭제")) { ... }
+	//   }
+	// 창이나 상자 안에서 만들었으면 그 창이나 상자보다 먼저 끝나야 한다. 지역 변수로 쓰면 저절로 그렇게 된다.
+	class ThemeScope
+	{
+	public:
+		explicit ThemeScope(Context& _context);
+		ThemeScope(Context& _context, const Theme& _theme);    // 통째로 바꾸고 시작한다
+		~ThemeScope();
+		ThemeScope(const ThemeScope&) = delete;
+		ThemeScope& operator=(const ThemeScope&) = delete;
+
+		[[nodiscard]] Theme* operator->() const;
+
+	private:
+		Context& context;
+		Theme    before;
 	};
 
 	struct ScrollDesc

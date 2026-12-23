@@ -101,6 +101,18 @@ TEST(Tree, ArrowMovesWithDepth)
 	CHECK(desk.second.clicks == 1);
 }
 
+TEST(Tree, IndentComesFromTheme)
+{
+	TreeDesk desk;
+	desk.context.GetTheme().indent = 30.0f;     // Child의 화살표는 x 134~164로 옮겨 간다
+	desk.Click(130, 103);
+	CHECK(desk.root.open && desk.root.clicks == 0);
+	desk.Click(126, 109);
+	CHECK(!desk.child.open && desk.child.clicks == 1);
+	desk.Click(160, 109);
+	CHECK(desk.child.open && desk.child.clicks == 1);
+}
+
 TEST(Tree, PressOnArrowIsNeverClick)
 {
 	TreeDesk desk;

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -247,11 +248,11 @@ namespace
 		bool  lampOn = false;
 		bool  lightTheme = false;
 		bool  showLog = true;
+		bool  showStyle = false;
 		bool  followLog = true;
 		int   count = 0;
 		int   lampColor = 0;
 		float brightness = 80.0f;
-		float rounding = 2.0f;
 		float position[3] = {};
 		std::string name = "램프";
 		std::string memo;
@@ -260,6 +261,9 @@ namespace
 		std::vector<SceneItem> scene = { { "방" }, { "책상", 0 }, { "램프", 1 }, { "컵", 1 }, { "창문", 0 }, { "마당" }, { "나무", 5 } };
 		int selected = 2;
 		int sceneTab = 0;
+
+		Reverie::Theme theme;
+		int styleTab = 0;
 	};
 
 	Reverie::Color Mix(Reverie::Color _from, Reverie::Color _to, float _ratio)
@@ -320,6 +324,113 @@ namespace
 			Checkbox(_context, "보이기", item.visible);
 	}
 
+	// ---------------------------------------------------------------- 스타일 편집 창
+
+	struct ThemeColor
+	{
+		std::string_view name;
+		Reverie::Color Reverie::Theme::* value;
+	};
+
+	struct ThemeSize
+	{
+		std::string_view name;
+		float Reverie::Theme::* value;
+		float max;
+		int   decimals = 0;
+	};
+
+	// 코드로 옮기기 쉽도록 Theme의 이름을 그대로 보인다
+	#define THEME_MEMBER(name) #name, &Reverie::Theme::name
+	constexpr ThemeColor ThemeColors[] =
+	{
+		{ THEME_MEMBER(background) }, { THEME_MEMBER(panel) }, { THEME_MEMBER(border) },
+		{ THEME_MEMBER(textDim) }, { THEME_MEMBER(text) }, { THEME_MEMBER(accent) }, { THEME_MEMBER(selection) }, { THEME_MEMBER(rowHovered) },
+		{ THEME_MEMBER(control) }, { THEME_MEMBER(controlHovered) }, { THEME_MEMBER(controlHeld) },
+		{ THEME_MEMBER(field) }, { THEME_MEMBER(fieldHovered) }, { THEME_MEMBER(fieldHeld) },
+		{ THEME_MEMBER(titleBar) }, { THEME_MEMBER(titleBarActive) }, { THEME_MEMBER(header) },
+	};
+	constexpr ThemeSize ThemeSizes[] =
+	{
+		{ THEME_MEMBER(rounding), 16 }, { THEME_MEMBER(rowRounding), 16 }, { THEME_MEMBER(borderThickness), 4 },
+		{ THEME_MEMBER(paddingX), 20 }, { THEME_MEMBER(paddingY), 20 }, { THEME_MEMBER(gap), 20 }, { THEME_MEMBER(labelWidth), 240 }, { THEME_MEMBER(indent), 40 },
+		{ THEME_MEMBER(sliderTrackHeight), 24 }, { THEME_MEMBER(sliderHandleWidth), 24 }, { THEME_MEMBER(sliderHandleHeight), 32 }, { THEME_MEMBER(scrollbarWidth), 24 },
+		{ THEME_MEMBER(tooltipDelay), 2, 2 },
+	};
+	#undef THEME_MEMBER
+
+	// _from과 다른 값만 대입하는 C++ 코드
+	std::string WriteThemeCode(const Reverie::Theme& _theme, const Reverie::Theme& _from)
+	{
+		std::string code;
+		for (const ThemeColor& item : ThemeColors)
+			if (const Reverie::Color color = _theme.*item.value; color != _from.*item.value)
+				code += std::format("theme.{} = Color::FromBytes({}, {}, {});\n", item.name, color.R(), color.G(), color.B());
+		for (const ThemeSize& item : ThemeSizes)
+			if (const float size = _theme.*item.value; size != _from.*item.value)
+				code += std::format("theme.{} = {:.{}f}f;\n", item.name, size, std::max(item.decimals, 1));
+		return code;
+	}
+
+	void EditColor(Reverie::Context& _context, std::string_view _name, Reverie::Color& _color)
+	{
+		using namespace Reverie;
+
+		const Theme& theme = _context.GetTheme();
+		const BoxScope row(_context, { .width = Size::Grow(), .gap = theme.gap, .alignY = Align::Center });
+		{
+			const BoxScope label(_context, { .width = Size::Fixed(theme.labelWidth) });
+			Text(_context, _name);
+		}
+		{
+			const BoxScope sample(_context, { .width = Size::Fixed(36), .height = Size::Fixed(18), .style = { .background = _color, .border = theme.border } });
+		}
+		_context.PushId(_name);
+		float channels[3] = { static_cast<float>(_color.R()), static_cast<float>(_color.G()), static_cast<float>(_color.B()) };
+		bool changed = false;
+		for (int i = 0; i < 3; ++i)
+		{
+			constexpr std::string_view Names[3] = { "##R", "##G", "##B" };
+			changed |= DragFloat(_context, Names[i], channels[i], { .speed = 1, .min = 0, .max = 255, .decimals = 0 });
+		}
+		_context.PopId();
+		if (changed)
+			_color = Color::FromBytes(static_cast<std::uint8_t>(channels[0]), static_cast<std::uint8_t>(channels[1]), static_cast<std::uint8_t>(channels[2]), _color.A());
+	}
+
+	// _state.theme을 고친다. 다음 프레임부터 이 창을 포함한 모든 창에 적용된다.
+	void DrawStyle(Reverie::Context& _context, DemoState& _state)
+	{
+		using namespace Reverie;
+
+		constexpr std::array<std::string_view, 2> TabNames = { "색", "크기" };
+		const Theme preset = _state.lightTheme ? Theme::Light() : Theme::Dark();
+
+		const WindowScope window(_context, "스타일", { .rect = { 240, 40, 460, 460 }, .minSize = { 340, 200 }, .open = &_state.showStyle });
+		{
+			const BoxScope row(_context, { .width = Size::Grow(), .gap = _context.GetTheme().gap });
+			if (Button(_context, "처음 값으로", Size::Grow()))
+				_state.theme = preset;
+			if (Button(_context, "바꾼 값을 코드로 복사", Size::Grow()))
+				_context.SetClipboardText(WriteThemeCode(_state.theme, preset));
+		}
+		Tabs(_context, "Views", _state.styleTab, TabNames);
+
+		const ScrollScope list(_context, _state.styleTab == 0 ? "Colors" : "Sizes", { .gap = 4 });
+		ThemeScope theme(_context);
+		theme->labelWidth = 130;    // 이름이 길어서 이 목록만 넓힌다
+		if (_state.styleTab == 0)
+		{
+			for (const ThemeColor& item : ThemeColors)
+				EditColor(_context, item.name, _state.theme.*item.value);
+		}
+		else
+		{
+			for (const ThemeSize& item : ThemeSizes)
+				Slider(_context, item.name, _state.theme.*item.value, { .max = item.max, .decimals = item.decimals });
+		}
+	}
+
 	void DrawDemo(Reverie::Context& _context, DemoState& _state)
 	{
 		using namespace Reverie;
@@ -331,9 +442,8 @@ namespace
 
 		const auto addLog = [&](std::string_view _text) { _state.log.push_back(std::to_string(_state.log.size() + 1) + ". " + std::string(_text)); };
 
-		Theme& theme = _context.GetTheme();
-		theme = _state.lightTheme ? Theme::Light() : Theme::Dark();
-		theme.rounding = _state.rounding;
+		_context.GetTheme() = _state.theme;
+		const Theme& theme = _context.GetTheme();
 
 		// 창 밖에 그린 것은 모든 창의 아래에 깔린다
 		_context.BeginLayout("Background", _context.GetDisplayRect(), { .padding = Padding::All(16), .alignY = Align::End, .style = { .background = theme.background } });
@@ -345,8 +455,10 @@ namespace
 
 			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 12, .alignY = Align::Center });
-				Checkbox(_context, "밝은 테마", _state.lightTheme);
+				if (Checkbox(_context, "밝은 테마", _state.lightTheme))
+					_state.theme = _state.lightTheme ? Theme::Light() : Theme::Dark();
 				Checkbox(_context, "기록", _state.showLog);
+				Checkbox(_context, "스타일", _state.showStyle);
 				Spacer(_context);
 				{
 					const BoxScope lamp(_context,
@@ -374,7 +486,7 @@ namespace
 			if (Combo(_context, "램프 색", _state.lampColor, LampNames))
 				addLog("색을 " + std::string(LampNames[static_cast<std::size_t>(_state.lampColor)]) + "으로 바꿨습니다");
 			Slider(_context, "램프 밝기", _state.brightness, { .max = 100, .decimals = 0 });
-			Slider(_context, "모서리", _state.rounding, { .max = 16, .decimals = 1 });
+			Slider(_context, "모서리", _state.theme.rounding, { .max = 16, .decimals = 0 });
 
 			{
 				// 같은 크기를 바라는 칸 세 개. 숫자의 길이가 달라도 폭이 같다.
@@ -400,8 +512,16 @@ namespace
 					_state.count = std::max(_state.count - 1, 0);
 					addLog("막대를 제거했습니다");
 				}
-				if (Button(_context, "모두 지우기", Size::Grow()))
-					_state.count = 0;
+				{
+					// 되돌릴 수 없는 버튼만 다른 색으로 그린다
+					ThemeScope danger(_context);
+					danger->text = Color::FromBytes(240, 240, 240);
+					danger->control = Color::FromBytes(132, 58, 54);
+					danger->controlHovered = Color::FromBytes(152, 68, 62);
+					danger->controlHeld = Color::FromBytes(110, 48, 45);
+					if (Button(_context, "모두 지우기", Size::Grow()))
+						_state.count = 0;
+				}
 				Tooltip(_context, "초록 막대를 모두 지웁니다. 기록은 남습니다.");
 			}
 			{
@@ -413,6 +533,8 @@ namespace
 		}
 
 		DrawScene(_context, _state);
+		if (_state.showStyle)
+			DrawStyle(_context, _state);
 
 		if (_state.showLog)
 		{
@@ -495,7 +617,7 @@ int main()
 		context.EndFrame();
 		window.Update();
 
-		constexpr float Background[4] = { 0.09f, 0.10f, 0.13f, 1.0f };
+		constexpr float Background[4] = { 0.11f, 0.11f, 0.11f, 1.0f };
 		graphics.context->ClearRenderTargetView(graphics.target.Get(), Background);
 		graphics.context->OMSetRenderTargets(1, graphics.target.GetAddressOf(), nullptr);
 		renderer.Render(context.GetDrawData());

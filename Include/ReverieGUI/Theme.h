@@ -6,6 +6,7 @@ namespace Reverie
 	// 모든 위젯이 함께 쓰는 색과 크기. 바꾸면 그 뒤에 부르는 위젯부터 적용된다.
 	//   context.GetTheme() = Theme::Light();
 	//   context.GetTheme().accent = Color::FromBytes(90, 200, 130);
+	// 일부 위젯에만 적용하려면 ThemeScope를 쓴다.
 	struct Theme
 	{
 		// 회색에는 색을 섞지 않고, 강조색은 고른 것과 입력 중인 것에만 쓴다. 작업하는 내용보다 UI가 튀지 않게 하려는 것이다.
@@ -36,13 +37,23 @@ namespace Reverie
 		Color titleBarActive = Color::FromBytes(68, 68, 68);      // 마지막으로 누른 창
 		Color header = Color::FromBytes(66, 66, 66);
 
-		float rounding = 2.0f;
-		float paddingX = 6.0f;       // 위젯 테두리와 글자 사이
+		float rounding = 2.0f;           // 상자보다 크면 반원까지만 둥글어진다
+		float rowRounding = 2.0f;        // 트리, 목록, 메뉴의 줄
+		float borderThickness = 1.0f;    // 0이면 테두리가 없다
+		float paddingX = 6.0f;           // 위젯 테두리와 글자 사이
 		float paddingY = 3.0f;
-		float gap = 6.0f;            // 위젯 안의 라벨과 칸 사이
-		float labelWidth = 100.0f;   // [라벨 | 칸]으로 그리는 위젯의 라벨 폭. 같아서 칸이 세로로 맞는다
+		float gap = 6.0f;                // 위젯 안의 라벨과 칸 사이
+		float labelWidth = 100.0f;       // [라벨 | 칸]으로 그리는 위젯의 라벨 폭. 같아서 칸이 세로로 맞는다
+		float indent = 16.0f;            // 트리의 한 단계. 화살표의 폭이기도 해서 자식의 화살표가 부모의 글자 아래에 온다
 
+		float sliderTrackHeight = 4.0f;
+		float sliderHandleWidth = 6.0f;
+		float sliderHandleHeight = 16.0f;
 		float scrollbarWidth = 10.0f;
+
+		float tooltipDelay = 0.5f;       // 마우스를 올리고 툴팁이 뜰 때까지의 초
+
+		[[nodiscard]] constexpr bool operator==(const Theme&) const = default;
 
 		[[nodiscard]] static constexpr Theme Dark() { return {}; }
 		[[nodiscard]] static constexpr Theme Light()

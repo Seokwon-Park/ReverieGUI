@@ -20,10 +20,7 @@ namespace Reverie
 	namespace
 	{
 		constexpr int   MaxDecimals = 9;       // float로 뜻이 있는 자릿수
-		constexpr float TrackHeight = 4.0f;
-		constexpr float HandleWidth = 6.0f;
-		constexpr float HandleHeight = 16.0f;
-		constexpr float HandleSlot = 12.0f;    // 손잡이가 차지하는 폭. 손잡이보다 넓어서 잡기 쉽다
+		constexpr float HandleMargin = 3.0f;    // 슬라이더 손잡이의 양옆으로 이만큼은 더 잡힌다
 
 		// 홈을 따라 움직이는 손잡이. _id는 홈의 ID이고 _ratio는 지금 손잡이의 위치(0~1)다.
 		// 이번 프레임에 옮겼으면 새 위치를 돌려준다. ButtonBehavior를 먼저 불러야 한다.
@@ -338,6 +335,28 @@ namespace Reverie
 		context.CloseBox();
 	}
 
+	ThemeScope::ThemeScope(Context& _context)
+		: context(_context)
+		, before(_context.GetTheme())
+	{
+	}
+
+	ThemeScope::ThemeScope(Context& _context, const Theme& _theme)
+		: ThemeScope(_context)
+	{
+		context.GetTheme() = _theme;
+	}
+
+	ThemeScope::~ThemeScope()
+	{
+		context.GetTheme() = before;
+	}
+
+	Theme* ThemeScope::operator->() const
+	{
+		return &context.GetTheme();
+	}
+
 	ScrollScope::ScrollScope(Context& _context, std::string_view _name, const ScrollDesc& _desc)
 		: context(_context)
 		, id(_context.GetId(_name))
@@ -449,7 +468,7 @@ namespace Reverie
 		if (_ratio > 0.0f)
 			Spacer(context, _ratio);
 		{
-			const BoxScope handle(context, { .width = Size::Fixed(thickness), .height = Size::Fixed(_handleLength), .style = { .background = color, .rounding = std::min(theme.rounding, thickness * 0.5f) } });
+			const BoxScope handle(context, { .width = Size::Fixed(thickness), .height = Size::Fixed(_handleLength), .style = { .background = color, .rounding = theme.rounding } });
 		}
 		if (_ratio < 1.0f)
 			Spacer(context, 1.0f - _ratio);
@@ -494,7 +513,7 @@ namespace Reverie
 			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
 			.alignX = Align::Center,
 			.alignY = Align::Center,
-			.style = { .background = GetButtonColor(theme, state), .border = theme.border, .rounding = theme.rounding, .clip = true },
+			.style = { .background = GetButtonColor(theme, state), .border = theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding, .clip = true },
 		}, id);
 		Text(_context, GetVisiblePart(_label));
 		return state.clicked;
@@ -516,7 +535,7 @@ namespace Reverie
 			{
 				.width = size,
 				.height = size,
-				.style = { .background = GetFieldColor(theme, state), .border = theme.border, .rounding = std::min(theme.rounding, 4.0f) },
+				.style = { .background = GetFieldColor(theme, state), .border = theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding },
 			});
 			if (_value)
 				_context.SetBoxDrawing([color = theme.text](DrawList& _draw, const Rect& _rect) { DrawCheck(_draw, _rect, color); });
@@ -536,10 +555,12 @@ namespace Reverie
 		const ButtonState state = _context.ButtonBehavior(id);
 		bool changed = false;
 
+		const float trackHeight = theme.sliderTrackHeight;
+		const float handleSlot = theme.sliderHandleWidth + HandleMargin * 2.0f;
 		const double range = static_cast<double>(_desc.max) - _desc.min;
 		const auto getRatio = [&] { return range > 0.0 ? static_cast<float>(std::clamp((_value - _desc.min) / range, 0.0, 1.0)) : 0.0f; };
 
-		if (const std::optional<double> ratio = DragHandle(_context, id, Direction::Row, HandleSlot, getRatio()))
+		if (const std::optional<double> ratio = DragHandle(_context, id, Direction::Row, handleSlot, getRatio()))
 			changed = SetFieldValue(_value, _desc.min + *ratio * range, _desc.min, _desc.max, _desc.decimals);
 
 		const Size height = Size::Fixed(GetControlHeight(_context));
@@ -552,21 +573,21 @@ namespace Reverie
 			const auto addGroove = [&](float _weight, Color _color)
 			{
 				if (_weight > 0.0f)
-					const BoxScope groove(_context, { .width = Size::Grow(_weight), .height = Size::Fixed(TrackHeight), .style = { .background = _color } });
+					const BoxScope groove(_context, { .width = Size::Grow(_weight), .height = Size::Fixed(trackHeight), .style = { .background = _color } });
 			};
 			addGroove(ratio, theme.accent);
 			{
-				const BoxScope slot(_context, { .width = Size::Fixed(HandleSlot), .alignX = Align::Center });
-				_context.SetBoxDrawing([left = theme.accent, right = GetFieldColor(theme, state)](DrawList& _draw, const Rect& _rect)
+				const BoxScope slot(_context, { .width = Size::Fixed(handleSlot), .alignX = Align::Center });
+				_context.SetBoxDrawing([trackHeight, left = theme.accent, right = GetFieldColor(theme, state)](DrawList& _draw, const Rect& _rect)
 				{
 					// 양쪽 홈을 손잡이 밑까지 잇는다
-					const float y = _rect.y + (_rect.h - TrackHeight) * 0.5f;
+					const float y = _rect.y + (_rect.h - trackHeight) * 0.5f;
 					const float half = _rect.w * 0.5f;
-					_draw.AddRectFilled({ _rect.x, y, half, TrackHeight }, left);
-					_draw.AddRectFilled({ _rect.x + half, y, half, TrackHeight }, right);
+					_draw.AddRectFilled({ _rect.x, y, half, trackHeight }, left);
+					_draw.AddRectFilled({ _rect.x + half, y, half, trackHeight }, right);
 				});
 				const Color color = state.held || state.hovered ? theme.text : theme.textDim;
-				const BoxScope handle(_context, { .width = Size::Fixed(HandleWidth), .height = Size::Fixed(HandleHeight), .style = { .background = color, .rounding = std::min(theme.rounding, HandleWidth * 0.5f) } });
+				const BoxScope handle(_context, { .width = Size::Fixed(theme.sliderHandleWidth), .height = Size::Fixed(theme.sliderHandleHeight), .style = { .background = color, .rounding = theme.rounding } });
 			}
 			addGroove(1.0f - ratio, GetFieldColor(theme, state));
 		}
@@ -642,7 +663,7 @@ namespace Reverie
 			.width = Size::Grow(),
 			.height = Size::Fixed(GetControlHeight(_context)),
 			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
-			.style = { .background = editing ? theme.field : GetFieldColor(theme, state), .border = editing ? theme.accent : theme.border, .rounding = theme.rounding },
+			.style = { .background = editing ? theme.field : GetFieldColor(theme, state), .border = editing ? theme.accent : theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding },
 		}, id);
 		const BoxScope content(_context, { .width = Size::Grow(), .height = Size::Grow(), .alignX = Align::Center, .style = { .clip = true } });
 		if (editing)
@@ -676,7 +697,7 @@ namespace Reverie
 			.width = Size::Grow(),
 			.height = Size::Fixed(GetControlHeight(_context)),
 			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
-			.style = { .background = state.hovered && !editing ? theme.fieldHovered : theme.field, .border = editing ? theme.accent : theme.border, .rounding = theme.rounding },
+			.style = { .background = state.hovered && !editing ? theme.fieldHovered : theme.field, .border = editing ? theme.accent : theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding },
 		}, id);
 		const BoxScope content(_context, { .width = Size::Grow(), .height = Size::Grow(), .style = { .clip = true } });
 
@@ -697,7 +718,7 @@ namespace Reverie
 		const ButtonState state = _context.ButtonBehavior(_context.GetId(_label), _rect);
 
 		_context.GetDrawList().AddRectFilled(_rect, GetButtonColor(theme, state), theme.rounding);
-		_context.GetDrawList().AddRect(_rect, theme.border, theme.rounding);
+		_context.GetDrawList().AddRect(_rect, theme.border, theme.rounding, theme.borderThickness);
 		if (Font* font = _context.GetDefaultFont())
 			DrawLabel(_context.GetDrawList(), *font, theme, GetVisiblePart(_label), _rect);
 		return state.clicked;

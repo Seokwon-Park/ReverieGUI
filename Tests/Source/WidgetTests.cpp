@@ -2,8 +2,10 @@
 #include <cmath>
 #include <initializer_list>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "ReverieGUI/ReverieGUI.h"
 #include "TestContext.h"
@@ -610,4 +612,85 @@ TEST(Theme, ChangesWidgetColors)
 	Frame(context, [&] { (void)Button(context, "Button", Size::Fixed(50)); });
 	REQUIRE(context.GetDrawData().totalVertices > 0);
 	CHECK(context.GetDrawData().lists[0]->GetVertices()[0].color == Custom);
+}
+
+TEST(Theme, ScopeAppliesOnlyInside)
+{
+	Test::TestContext context;
+	const Theme before = context.GetTheme();
+	constexpr Color Outer = Color::FromBytes(1, 2, 3);
+	constexpr Color Inner = Color::FromBytes(4, 5, 6);
+	const auto drawEarlyReturn = [&](bool _return)
+	{
+		ThemeScope theme(context);
+		theme->control = Outer;
+		if (_return)
+			return;
+		{
+			ThemeScope inner(context, Theme::Light());
+			inner->control = Inner;
+			CHECK(context.GetTheme().text == Theme::Light().text);
+			(void)Button(context, "Inner", Size::Fixed(50));
+		}
+		CHECK(context.GetTheme().control == Outer && context.GetTheme().text == before.text);    // 안쪽 것만 되돌아온다
+		(void)Button(context, "Outer", Size::Fixed(50));
+	};
+	Frame(context, [&]
+	{
+		drawEarlyReturn(true);
+		CHECK(context.GetTheme() == before);
+		drawEarlyReturn(false);
+		CHECK(context.GetTheme() == before);
+		(void)Button(context, "After", Size::Fixed(50));
+	});
+
+	std::vector<Color> colors;    // 버튼 세 개의 바탕을 그린 순서대로
+	for (const Vertex& vertex : context.GetDrawData().lists[0]->GetVertices())
+	{
+		const bool isButton = vertex.color == Inner || vertex.color == Outer || vertex.color == before.control;
+		if (isButton && (colors.empty() || colors.back() != vertex.color))
+			colors.push_back(vertex.color);
+	}
+	CHECK((colors == std::vector<Color>{ Inner, Outer, before.control }));
+}
+
+TEST(Theme, ChangesBorderThickness)
+{
+	Test::TestContext context;
+	std::string text;
+	constexpr Color Border = Color::FromBytes(1, 2, 3);
+	const auto countInside = [&](float _thickness)    // 칸(100, 100, 212, 12)의 테두리 안쪽 윤곽이 _thickness만큼 들어왔는지 본다
+	{
+		context.GetTheme().rounding = 0.0f;
+		context.GetTheme().border = Border;
+		context.GetTheme().borderThickness = _thickness;
+		Frame(context, [&] { InputText(context, "##T", text); });
+		return std::ranges::count_if(context.GetDrawData().lists[0]->GetVertices(), [&](const Vertex& _vertex) { return _vertex.color == Border && _vertex.position.x == 100.0f + _thickness; });
+	};
+	CHECK(countInside(1.0f) == 2);
+	CHECK(countInside(3.0f) == 2);
+	CHECK(countInside(0.0f) == 0);    // 없앨 수도 있다
+}
+
+TEST(Theme, ChangesSliderHandle)
+{
+	// 손잡이가 넓어지면 가운데가 움직이는 범위도 바뀐다. 폭이 14면 자리는 20이라서 110 ~ 302다.
+	Test::TestContext context;
+	context.GetTheme().sliderHandleWidth = 14.0f;
+	float value = 0.0f;
+	const auto frame = [&] { Frame(context, [&] { Slider(context, "##S", value, { .decimals = 4 }); }); };
+	Drag(context, { 206 }, frame);
+	CHECK(Near(value, 0.5f));
+	Drag(context, { 206, 254 }, frame);
+	CHECK(Near(value, 0.75f));
+	float left = 1000.0f;
+	float right = 0.0f;
+	for (const Vertex& vertex : context.GetDrawData().lists[0]->GetVertices())
+	{
+		if (vertex.color != context.GetTheme().text)
+			continue;
+		left = std::min(left, vertex.position.x);
+		right = std::max(right, vertex.position.x);
+	}
+	CHECK(left == 247.0f && right == 261.0f);
 }

@@ -10,11 +10,18 @@ namespace Reverie::Test
 		{
 			Theme& sizes = GetTheme();
 			sizes.rounding = 6.0f;
+			sizes.rowRounding = 4.0f;
+			sizes.borderThickness = 1.0f;
 			sizes.paddingX = 8.0f;
 			sizes.paddingY = 6.0f;
 			sizes.gap = 8.0f;
 			sizes.labelWidth = 100.0f;
+			sizes.indent = 16.0f;
+			sizes.sliderTrackHeight = 4.0f;
+			sizes.sliderHandleWidth = 6.0f;
+			sizes.sliderHandleHeight = 16.0f;
 			sizes.scrollbarWidth = 10.0f;
+			sizes.tooltipDelay = 0.5f;
 		}
 	};
 }

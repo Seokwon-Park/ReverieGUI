@@ -11,7 +11,6 @@ namespace Reverie
 {
 	namespace
 	{
-		constexpr float BorderThickness = 1.0f;
 		constexpr float AnchorGap = 2.0f;
 
 		// 아래, 위 순서로 들어가는 곳을 찾는다. 둘 다 모자라면 화면 안으로 당긴다.
@@ -29,7 +28,7 @@ namespace Reverie
 
 		BoxStyle GetPopupStyle(const Theme& _theme)
 		{
-			return { .background = _theme.panel, .border = _theme.border, .borderThickness = BorderThickness, .rounding = _theme.rounding };
+			return { .background = _theme.panel, .border = _theme.border, .borderThickness = _theme.borderThickness, .rounding = _theme.rounding };
 		}
 	}
 
@@ -48,13 +47,13 @@ namespace Reverie
 		const Rect anchor = popup->anchor;
 		const Vec2 display = context.GetDisplaySize();
 		const float space = anchor.IsEmpty() ? display.y : std::max(anchor.y, display.y - anchor.Bottom()) - AnchorGap;
-		const float maxHeight = std::max(0.0f, std::min(_desc.maxHeight, space) - BorderThickness * 2.0f);
+		const float maxHeight = std::max(0.0f, std::min(_desc.maxHeight, space) - context.GetTheme().borderThickness * 2.0f);
 
 		context.BeginFloating(id,
 		{
 			.width = Size::Fit(std::min(_desc.minWidth, display.x), display.x),
 			.direction = Direction::Column,
-			.padding = Padding::All(BorderThickness),
+			.padding = Padding::All(context.GetTheme().borderThickness),
 			.style = GetPopupStyle(context.GetTheme()),
 		}, [anchor, display](Vec2 _size) { return PlaceNextTo(anchor, _size, display); });
 		body.emplace(context, "##Body", ScrollDesc{ .height = Size::Fit(0.0f, maxHeight), .padding = _desc.padding, .gap = _desc.gap, .style = { .rounding = context.GetTheme().rounding } });
@@ -83,7 +82,7 @@ namespace Reverie
 			.width = Size::Grow(),
 			.height = Size::Fixed(GetRowHeight(_context)),
 			.padding = GetRowPadding(theme),
-			.style = { .background = background, .rounding = std::min(theme.rounding, 4.0f), .clip = true },
+			.style = { .background = background, .rounding = theme.rowRounding, .clip = true },
 		}, id);
 		Text(_context, GetVisiblePart(_label));
 		return state.clicked;
@@ -106,7 +105,7 @@ namespace Reverie
 			.padding = GetRowPadding(theme),
 			.gap = theme.gap,
 			.alignY = Align::Center,
-			.style = { .background = state.hovered || state.held ? theme.rowHovered : Transparent, .rounding = std::min(theme.rounding, 4.0f) },
+			.style = { .background = state.hovered || state.held ? theme.rowHovered : Transparent, .rounding = theme.rowRounding },
 		}, id);
 		{
 			// 체크가 없어도 자리를 비워 두어야 글자가 세로로 맞는다
@@ -189,7 +188,7 @@ namespace Reverie
 			.height = Size::Fixed(GetControlHeight(_context)),
 			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
 			.gap = theme.gap,
-			.style = { .background = GetFieldColor(theme, state), .border = open ? theme.accent : theme.border, .rounding = theme.rounding },
+			.style = { .background = GetFieldColor(theme, state), .border = open ? theme.accent : theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding },
 		}, id);
 		{
 			const BoxScope content(_context, { .width = Size::Grow(), .height = Size::Grow(), .style = { .clip = true } });
@@ -207,12 +206,11 @@ namespace Reverie
 
 	void Tooltip(Context& _context, std::string_view _text)
 	{
-		constexpr float Delay = 0.5f;           // 초
 		constexpr float MaxWidth = 360.0f;
 		constexpr float CursorHeight = 20.0f;
 
 		const WidgetId widget = _context.GetLastWidgetId();
-		if (widget == InvalidWidgetId || _context.hotId != widget || _context.hotTime < Delay || _context.tooltipShown)
+		if (widget == InvalidWidgetId || _context.hotId != widget || _context.hotTime < _context.GetTheme().tooltipDelay || _context.tooltipShown)
 			return;
 
 		const Vec2 mouse = _context.GetInput().mousePosition;

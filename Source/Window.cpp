@@ -10,7 +10,6 @@ namespace Reverie
 {
 	namespace
 	{
-		constexpr float BorderThickness = 1.0f;
 
 		// 크기를 바꾸는 띠. 안쪽 위젯을 가리지 않도록 대부분 창 바깥에 둔다.
 		constexpr float ResizeOutside = 5.0f;
@@ -139,8 +138,8 @@ namespace Reverie
 		context.BeginLayout(_title, rect,
 		{
 			.direction = Direction::Column,
-			.padding = Padding::All(BorderThickness),
-			.style = { .background = theme.panel, .border = theme.border, .borderThickness = BorderThickness, .rounding = theme.rounding },
+			.padding = Padding::All(theme.borderThickness),
+			.style = { .background = theme.panel, .border = theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding },
 		});
 		AddTitleBar(_title, titleHeight, _desc.open);
 		body.emplace(context, "##Body", ScrollDesc{ .padding = _desc.padding, .gap = _desc.gap, .style = { .rounding = theme.rounding } });
@@ -160,7 +159,7 @@ namespace Reverie
 		const Theme& theme = context.GetTheme();
 		const bool active = context.GetActiveWindow() == id;
 		const Color color = active ? theme.titleBarActive : theme.titleBar;
-		const float rounding = std::max(0.0f, theme.rounding - BorderThickness);
+		const float rounding = std::max(0.0f, theme.rounding - theme.borderThickness);
 
 		const BoxScope bar(context, { .width = Size::Grow(), .height = Size::Fixed(_height), .gap = theme.gap, .alignY = Align::Center }, titleId);
 		context.SetBoxDrawing([color, rounding](DrawList& _draw, const Rect& _rect)
@@ -191,7 +190,7 @@ namespace Reverie
 			.height = size,
 			.alignX = Align::Center,
 			.alignY = Align::Center,
-			.style = { .background = state.hovered || state.held ? GetButtonColor(theme, state) : Transparent, .rounding = std::min(theme.rounding, Margin) },
+			.style = { .background = state.hovered || state.held ? GetButtonColor(theme, state) : Transparent, .rounding = theme.rounding },
 		}, closeId);
 		Text(context, "\xC3\x97");    // 곱하기 기호
 	}

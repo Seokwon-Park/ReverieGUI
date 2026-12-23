@@ -1,6 +1,5 @@
 #include "ReverieGUI/Tree.h"
 
-#include <algorithm>
 #include <optional>
 
 #include "ReverieGUI/Context.h"
@@ -10,11 +9,9 @@ namespace Reverie
 {
 	namespace
 	{
-		constexpr float ArrowWidth = 16.0f;    // 한 단계를 들여 쓰는 폭이기도 해서 자식의 화살표가 부모의 글자 아래에 온다
-
 		void AddArrow(Context& _context, bool _open, Color _color)
 		{
-			const BoxScope arrow(_context, { .width = Size::Fixed(ArrowWidth), .height = Size::Grow() });
+			const BoxScope arrow(_context, { .width = Size::Fixed(_context.GetTheme().indent), .height = Size::Grow() });
 			_context.SetBoxDrawing([_open, _color](DrawList& _draw, const Rect& _rect) { DrawArrow(_draw, _rect, _open ? Direction::Column : Direction::Row, _color); });
 		}
 	}
@@ -28,12 +25,12 @@ namespace Reverie
 		const Theme& theme = context.GetTheme();
 		const InputState& input = context.GetInput();
 		const ButtonState state = context.ButtonBehavior(id);
-		const float left = theme.paddingX * 0.5f + ArrowWidth * static_cast<float>(context.treeDepth);
+		const float left = theme.paddingX * 0.5f + theme.indent * static_cast<float>(context.treeDepth);
 		open = !_desc.leaf && context.IsExpanded(id, _desc.defaultOpen);
 
 		// 화살표도 같은 줄이라서 따로 위젯을 만들지 않고 누른 곳으로 가른다
 		const std::optional<LayoutRect> last = context.GetLayoutRect(id);
-		const bool onArrow = !_desc.leaf && last && Rect{ last->rect.x + left, last->rect.y, ArrowWidth, last->rect.h }.Contains(input.mousePosition);
+		const bool onArrow = !_desc.leaf && last && Rect{ last->rect.x + left, last->rect.y, theme.indent, last->rect.h }.Contains(input.mousePosition);
 		if (onArrow && context.GetActiveId() == id && input.IsPressed(MouseButton::Left))
 		{
 			open = !open;
@@ -52,11 +49,11 @@ namespace Reverie
 				.height = Size::Fixed(GetRowHeight(context)),
 				.padding = { left, 0.0f, padding.right, 0.0f },
 				.alignY = Align::Center,
-				.style = { .background = background, .rounding = std::min(theme.rounding, 4.0f), .clip = true },
+				.style = { .background = background, .rounding = theme.rowRounding, .clip = true },
 			}, id);
 			if (_desc.leaf)
 			{
-				const BoxScope space(context, { .width = Size::Fixed(ArrowWidth) });
+				const BoxScope space(context, { .width = Size::Fixed(theme.indent) });
 			}
 			else
 			{
