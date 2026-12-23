@@ -25,11 +25,6 @@ namespace Reverie
 				std::max(0.0f, std::min(y, _displaySize.y - _size.y)),
 			};
 		}
-
-		BoxStyle GetPopupStyle(const Theme& _theme)
-		{
-			return { .background = _theme.panel, .border = _theme.border, .borderThickness = _theme.borderThickness, .rounding = _theme.rounding };
-		}
 	}
 
 	// ---------------------------------------------------------------- 팝업

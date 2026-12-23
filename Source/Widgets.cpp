@@ -438,6 +438,21 @@ namespace Reverie
 			input.mouseWheel = 0.0f;
 		}
 
+		// 끌고 있는 것을 위아래 끝에 가져가면 가려진 곳까지 갈 수 있게 민다. 끝에 가까울수록 빠르다.
+		if (mouseOver && context.IsDragging() && !context.dragScrolled)
+		{
+			constexpr float MaxEdge = 24.0f;
+			constexpr float MaxSpeed = 600.0f;    // 1초에 미는 거리
+			const Rect& view = _last.visible;
+			const float edge = std::min(MaxEdge, view.h * 0.25f);
+			const float above = view.y + edge - input.mousePosition.y;
+			const float below = input.mousePosition.y - (view.Bottom() - edge);
+			const float depth = above > 0.0f ? -above : std::max(0.0f, below);
+			const float next = std::clamp(_offset + depth / edge * MaxSpeed * context.GetDeltaTime(), 0.0f, _maxOffset);
+			context.dragScrolled = next != _offset;    // 안쪽이 끝에 닿았으면 바깥쪽이 이어서 민다
+			_offset = next;
+		}
+
 		// Tab으로 간 위젯이 가려져 있으면 보이는 만큼만 민다
 		const auto begin = context.focusOrder.begin() + static_cast<std::ptrdiff_t>(focusBegin);
 		const auto focused = std::ranges::find(begin, context.focusOrder.end(), context.focusId, &Context::FocusEntry::id);

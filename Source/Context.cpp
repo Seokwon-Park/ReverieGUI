@@ -239,7 +239,19 @@ namespace Reverie
 		time += deltaTime;
 		ProcessInputQueue();
 		contentMoved = false;
+		if (IsDragging() && !input.keyboard.empty())
+		{
+			// 끄는 동안의 Esc는 끌기만 취소한다
+			const auto* key = std::get_if<KeyEvent>(&input.keyboard.back());
+			if (key != nullptr && key->key == Key::Escape)
+			{
+				activeId = InvalidWidgetId;
+				input.keyboard.pop_back();
+			}
+		}
 		UpdateMouseTarget();    // 지난 프레임의 focusOrder를 본다
+		UpdateDropTarget();
+		dragScrolled = false;
 		focusSeen = false;
 		focusOrder.clear();
 		nextHotId = InvalidWidgetId;
@@ -261,11 +273,18 @@ namespace Reverie
 		RV_ASSERT(drawList.GetClipDepth() == 1 && "PopClipRect를 부르지 않은 PushClipRect가 있다");
 		RV_ASSERT(idStack.size() == 1 && "PopId를 부르지 않은 PushId가 있다");
 
+		const bool dragged = IsDragging() && !input.IsReleased(MouseButton::Left);
+		const bool labeled = dragged && !drag.label.empty();
+		if (labeled)
+			DrawDragLabel();
+
 		inFrame = false;
 		inLayout = false;
 		idStack.resize(1);
 		layoutRects.swap(nextLayoutRects);
 		nextLayoutRects.clear();
+		if (dragged && dropAccepted)
+			DrawDropMark();
 
 		// 뗀 프레임까지는 active를 유지해야 위젯이 클릭을 알 수 있으므로 여기서 푼다.
 		// 누르고 있는 위젯이 화면에서 사라졌을 때도 푼다.
@@ -275,6 +294,8 @@ namespace Reverie
 		hotId = nextHotId;
 		if (!activeSeen || !input.IsDown(MouseButton::Left))
 			activeId = InvalidWidgetId;
+		if (activeId == InvalidWidgetId)
+			drag = {};
 
 		drawData.displaySize = displaySize;
 		drawData.totalVertices = 0;
@@ -301,6 +322,8 @@ namespace Reverie
 		}
 		if (tooltipShown)
 			addList(windows.at(TooltipId).drawList);
+		if (labeled)
+			addList(windows.at(DragLabelId).drawList);
 
 		if (const auto active = windows.find(activeWindow); active != windows.end() && active->second.lastFrame != frameCount)
 			activeWindow = InvalidWidgetId;    // 닫혔다
@@ -356,7 +379,7 @@ namespace Reverie
 		{
 			activeSeen = true;
 			state.held = down;
-			state.clicked = mouseOver && input.IsReleased(MouseButton::Left);
+			state.clicked = mouseOver && input.IsReleased(MouseButton::Left) && !IsDragging();    // 끌고 와서 놓은 것은 클릭이 아니다
 		}
 		return state;
 	}
@@ -663,7 +686,7 @@ namespace Reverie
 		EndLayout();
 		WindowState& window = windows.at(currentWindow);
 		const Rect rect = nextLayoutRects.at(currentWindow).rect;
-		if (rect != window.shown && currentWindow != TooltipId)    // 툴팁은 마우스를 받지 않는다
+		if (rect != window.shown && currentWindow != TooltipId && currentWindow != DragLabelId)    // 둘은 마우스를 받지 않는다
 			contentMoved = true;
 		window.shown = window.hitRect = rect;
 		EndLayer();

@@ -1,4 +1,5 @@
 #pragma once
+#include <any>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -7,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <typeindex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -188,6 +190,13 @@ namespace Reverie
 		// 바로 앞에서 부른 위젯. Tooltip처럼 앞의 위젯에 덧붙이는 것이 쓴다.
 		[[nodiscard]] WidgetId GetLastWidgetId() const { return lastWidgetId; }
 
+		// 끌어서 놓기. 위젯에는 DragDrop.h의 DragSource와 DropTarget을 쓴다. 아래 넷은 그것이 부른다.
+		[[nodiscard]] bool            IsDragging() const;    // 놓은 프레임까지 true
+		[[nodiscard]] const std::any& GetDragValue() const { return drag.value; }
+		void               SetDragSource(std::any _value, std::string_view _label);    // 누르고 있는 위젯이 매 프레임 부른다
+		[[nodiscard]] bool IsDropHovered(WidgetId _id, std::type_index _type);         // 받는 곳으로 등록하고, 끌고 온 것이 위에 있는지 알려 준다
+		[[nodiscard]] bool AcceptDrop(WidgetId _id);                                   // 받겠다고 알린다. 놓은 프레임이면 true
+
 		// 마우스 커서의 모양. 매 프레임 화살표로 돌아가므로 원하는 동안 계속 부른다.
 		void SetMouseCursor(MouseCursor _cursor) { mouseCursor = _cursor; }
 		[[nodiscard]] MouseCursor GetMouseCursor() const { return mouseCursor; }
@@ -220,6 +229,7 @@ namespace Reverie
 		friend void Tooltip(Context& _context, std::string_view _text);
 
 		static constexpr WidgetId TooltipId = HashId("##ReverieTooltip", InvalidWidgetId);
+		static constexpr WidgetId DragLabelId = HashId("##ReverieDragLabel", InvalidWidgetId);
 
 		struct WindowState
 		{
@@ -242,6 +252,20 @@ namespace Reverie
 			WidgetId      id = InvalidWidgetId;
 			Rect          anchor;
 			std::uint64_t openedFrame = 0;
+		};
+
+		struct DragState
+		{
+			WidgetId    source = InvalidWidgetId;
+			std::any    value;
+			std::string label;
+		};
+
+		struct DropEntry
+		{
+			WidgetId        id = InvalidWidgetId;
+			WidgetId        window = InvalidWidgetId;
+			std::type_index type;
 		};
 
 		struct MouseTarget
@@ -278,6 +302,9 @@ namespace Reverie
 		void UpdateClickCount();
 		void UpdateDrag();
 		void UpdateFocus();
+		void UpdateDropTarget();
+		void DrawDragLabel();
+		void DrawDropMark();
 
 	private:
 		Vec2          displaySize;
@@ -346,6 +373,13 @@ namespace Reverie
 		bool        tooltipShown = false;
 		Vec2        rightPressPosition;
 		MouseTarget rightPressTarget;
+
+		DragState              drag;                              // 누르고 있는 위젯이 끌 수 있는 것이면 그 값
+		std::vector<DropEntry> dropTargets;                       // 지난 프레임에 불린 순서. UpdateDropTarget 뒤로는 이번 프레임의 것
+		WidgetId               dropId = InvalidWidgetId;          // 끌고 온 것이 위에 있는 받는 곳
+		WidgetId               dropWindow = InvalidWidgetId;
+		bool                   dropAccepted = false;
+		bool                   dragScrolled = false;              // 이번 프레임에 끄는 동안의 스크롤을 한 영역이 가져갔다
 
 		DrawList  drawList;                         // 창이 아닌 것
 		DrawList* currentDrawList = &drawList;

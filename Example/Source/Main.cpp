@@ -243,6 +243,12 @@ namespace
 		float       position[3] = {};
 	};
 
+	// 장면의 항목을 끌 때 넘기는 값
+	struct SceneDrag
+	{
+		int index = -1;
+	};
+
 	struct DemoState
 	{
 		bool  lampOn = false;
@@ -272,8 +278,22 @@ namespace
 		return Reverie::Color::FromBytes(mix(_from.R(), _to.R()), mix(_from.G(), _to.G()), mix(_from.B(), _to.B()));
 	}
 
-	// _parent의 자식을 모두 그린다. 펼친 자식 안에서는 다시 자신을 부른다.
-	void DrawSceneTree(Reverie::Context& _context, DemoState& _state, int _parent)
+	struct SceneMove
+	{
+		int index = -1;
+		int parent = -1;
+	};
+
+	// _index가 _ancestor이거나 그 아래에 있다
+	bool IsInside(const std::vector<SceneItem>& _scene, int _index, int _ancestor)
+	{
+		while (_index >= 0 && _index != _ancestor)
+			_index = _scene[static_cast<std::size_t>(_index)].parent;
+		return _index == _ancestor;
+	}
+
+	// _parent의 자식을 모두 그린다. 펼친 자식 안에서는 다시 자신을 부른다. 끌어서 놓은 것이 있으면 _move에 적는다.
+	void DrawSceneTree(Reverie::Context& _context, DemoState& _state, int _parent, std::optional<SceneMove>& _move)
 	{
 		using namespace Reverie;
 
@@ -286,12 +306,22 @@ namespace
 			const std::string label = _state.scene[static_cast<std::size_t>(i)].name + "###" + std::to_string(i);
 			const bool leaf = std::ranges::find(_state.scene, i, &SceneItem::parent) == _state.scene.end();
 			const TreeScope node(_context, label, { .selected = i == _state.selected, .leaf = leaf, .defaultOpen = true });
+			DragSource(_context, SceneDrag{ i }, label);
+
+			// 자기 자식 아래로는 들어갈 수 없다. 이미 이 줄의 자식이면 옮길 것이 없다.
+			const auto accepts = [&](const SceneDrag& _drag) { return !IsInside(_state.scene, i, _drag.index) && _state.scene[static_cast<std::size_t>(_drag.index)].parent != i; };
+			if (const auto dropped = DropTarget<SceneDrag>(_context, accepts))
+			{
+				_move = { dropped->index, i };
+				_context.SetExpanded(node.GetId(), true);    // 접힌 줄에 놓아도 어디로 갔는지 보인다
+			}
+
 			if (node.IsClicked())
 				_state.selected = i;
 			if (node.IsDoubleClicked() && !leaf)
 				_context.SetExpanded(node.GetId(), !_context.IsExpanded(node.GetId(), true));
 			if (node)
-				DrawSceneTree(_context, _state, i);
+				DrawSceneTree(_context, _state, i, _move);
 		}
 	}
 
@@ -306,8 +336,24 @@ namespace
 		Tabs(_context, "Views", _state.sceneTab, TabNames);
 		if (_state.sceneTab == 0)
 		{
+			const WidgetId listId = _context.GetId("Tree");
 			const ScrollScope list(_context, "Tree", { .padding = Padding::All(1), .style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding } });
-			DrawSceneTree(_context, _state, -1);
+
+			// 줄이 없는 빈 곳에 놓으면 맨 바깥으로 나온다. 줄보다 먼저 불러야 줄이 위에 있다.
+			std::optional<SceneMove> move;
+			const auto isChild = [&](const SceneDrag& _drag) { return _state.scene[static_cast<std::size_t>(_drag.index)].parent >= 0; };
+			if (const auto dropped = DropTarget<SceneDrag>(_context, listId, isChild))
+				move = { dropped->index, -1 };
+			DrawSceneTree(_context, _state, -1, move);
+
+			// 그리는 중에 부모를 바꾸면 한 항목이 두 번 그려지거나 빠질 수 있어서 다 그린 뒤에 옮긴다
+			if (move)
+			{
+				SceneItem& item = _state.scene[static_cast<std::size_t>(move->index)];
+				item.parent = move->parent;
+				const std::string parent = move->parent >= 0 ? _state.scene[static_cast<std::size_t>(move->parent)].name : "맨 바깥";
+				_state.log.push_back(std::to_string(_state.log.size() + 1) + ". 옮김: " + item.name + " → " + parent);
+			}
 			return;
 		}
 
@@ -482,7 +528,9 @@ namespace
 			}
 
 			InputText(_context, "이름", _state.name, { .maxLength = 20 });
-			InputText(_context, "메모", _state.memo, { .hint = "여기를 눌러 입력하세요" });
+			InputText(_context, "메모", _state.memo, { .hint = "입력하거나 장면의 항목을 끌어 놓으세요" });
+			if (const auto dropped = DropTarget<SceneDrag>(_context))
+				_state.memo = _state.scene[static_cast<std::size_t>(dropped->index)].name;
 			if (Combo(_context, "램프 색", _state.lampColor, LampNames))
 				addLog("색을 " + std::string(LampNames[static_cast<std::size_t>(_state.lampColor)]) + "으로 바꿨습니다");
 			Slider(_context, "램프 밝기", _state.brightness, { .max = 100, .decimals = 0 });

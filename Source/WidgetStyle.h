@@ -23,6 +23,12 @@ namespace Reverie
 		return _state.hovered ? _theme.fieldHovered : _theme.field;
 	}
 
+	// 모든 창 위에 뜨는 상자
+	inline BoxStyle GetPopupStyle(const Theme& _theme)
+	{
+		return { .background = _theme.panel, .border = _theme.border, .borderThickness = _theme.borderThickness, .rounding = _theme.rounding };
+	}
+
 	// 글자가 있는 위젯은 모두 높이가 같다
 	inline float GetControlHeight(const Context& _context)
 	{
