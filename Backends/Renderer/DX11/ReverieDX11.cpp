@@ -9,14 +9,13 @@
 #include <utility>
 
 #include <d3d11.h>
-#include <d3dcompiler.h>
 #include <wrl/client.h>
 
 #include "ReverieGUI/Core.h"
+#include "ReverieHLSL.h"
 
 // StaticLib에 links로 넣으면 import lib이 병합되므로 여기서 링크한다
 #pragma comment(lib, "d3d11.lib")
-#pragma comment(lib, "d3dcompiler.lib")
 
 using Microsoft::WRL::ComPtr;
 
@@ -24,65 +23,11 @@ namespace Reverie
 {
 	namespace
 	{
-		constexpr char ShaderSource[] = R"(
-cbuffer Constants : register(b0)
-{
-    float2 pixelToClip;   // 2 / 화면 크기
-    float2 padding;
-};
-
-struct VertexInput
-{
-    float2 position : POSITION;
-    float2 uv       : TEXCOORD0;
-    float4 color    : COLOR0;
-};
-
-struct PixelInput
-{
-    float4 position : SV_Position;
-    float2 uv       : TEXCOORD0;
-    float4 color    : COLOR0;
-};
-
-PixelInput VSMain(VertexInput input)
-{
-    PixelInput output;
-    output.position = float4(input.position.x * pixelToClip.x - 1.0, 1.0 - input.position.y * pixelToClip.y, 0.0, 1.0);
-    output.uv = input.uv;
-    output.color = input.color;
-    return output;
-}
-
-Texture2D    uiTexture : register(t0);
-SamplerState uiSampler : register(s0);
-
-float4 PSMain(PixelInput input) : SV_Target
-{
-    return uiTexture.Sample(uiSampler, input.uv) * input.color;
-}
-)";
-
 		struct Constants
 		{
 			float pixelToClip[2];
 			float padding[2];
 		};
-
-		ComPtr<ID3DBlob> CompileShader(const char* _entry, const char* _target)
-		{
-			ComPtr<ID3DBlob> code;
-			ComPtr<ID3DBlob> errors;
-			const HRESULT result = D3DCompile(ShaderSource, sizeof(ShaderSource) - 1, "ReverieDX11", nullptr, nullptr,
-				_entry, _target, D3DCOMPILE_ENABLE_STRICTNESS, 0, &code, &errors);
-			if (FAILED(result))
-			{
-				if (errors)
-					OutputDebugStringA(static_cast<const char*>(errors->GetBufferPointer()));
-				return nullptr;
-			}
-			return code;
-		}
 	}
 
 	struct DX11Renderer::Impl
@@ -135,8 +80,8 @@ float4 PSMain(PixelInput input) : SV_Target
 
 	bool DX11Renderer::Impl::CreatePipeline()
 	{
-		const ComPtr<ID3DBlob> vertexCode = CompileShader("VSMain", "vs_4_0");
-		const ComPtr<ID3DBlob> pixelCode = CompileShader("PSMain", "ps_4_0");
+		const ComPtr<ID3DBlob> vertexCode = CompileUIShader("VSMain", "vs_4_0");
+		const ComPtr<ID3DBlob> pixelCode = CompileUIShader("PSMain", "ps_4_0");
 		if (!vertexCode || !pixelCode)
 			return false;
 

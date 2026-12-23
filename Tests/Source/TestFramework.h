@@ -1,5 +1,5 @@
 // Tests/Source/TestFramework.h
-// 아주 작은 테스트 프레임워크. DreamSTL/Tests의 것과 같다 (레포를 단독으로 빌드하려고 복사해 둔다).
+// 아주 작은 테스트 프레임워크. DreamSTL/Tests의 것을 복사하고 SKIP을 더했다 (레포를 단독으로 빌드하려고 복사해 둔다).
 //
 //   TEST(Rect, ContainsTopLeft)
 //   {
@@ -40,6 +40,13 @@ namespace Reverie::Test
 		return failures;
 	}
 
+	// SKIP을 부른 이유. 부르지 않았으면 nullptr
+	inline const char*& SkipReason()
+	{
+		static const char* reason = nullptr;
+		return reason;
+	}
+
 	struct Registrar
 	{
 		Registrar(const char* _suite, const char* _name, TestFunc _func)
@@ -59,6 +66,7 @@ namespace Reverie::Test
 	{
 		int passed = 0;
 		int failed = 0;
+		int skipped = 0;
 		char fullName[256];
 
 		for (const TestCase& test : Registry())
@@ -68,9 +76,15 @@ namespace Reverie::Test
 				continue;
 
 			CurrentFailures() = 0;
+			SkipReason() = nullptr;
 			test.func();
 
-			if (CurrentFailures() == 0)
+			if (CurrentFailures() == 0 && SkipReason() != nullptr)
+			{
+				std::printf("[ SKIP ] %s (%s)\n", fullName, SkipReason());
+				++skipped;
+			}
+			else if (CurrentFailures() == 0)
 			{
 				std::printf("[ PASS ] %s\n", fullName);
 				++passed;
@@ -82,7 +96,7 @@ namespace Reverie::Test
 			}
 		}
 
-		std::printf("\n%d passed, %d failed\n", passed, failed);
+		std::printf("\n%d passed, %d failed, %d skipped\n", passed, failed, skipped);
 		return failed == 0 ? 0 : 1;
 	}
 }
@@ -115,4 +129,12 @@ namespace Reverie::Test
 			::Reverie::Test::ReportFailure(#_expr, __FILE__, __LINE__);     \
 			return;                                                          \
 		}                                                                    \
+	} while (0)
+
+// 이 PC에서는 할 수 없는 테스트를 건너뛴다. 통과로 세지 않는다.
+#define SKIP(_reason)                                                        \
+	do                                                                       \
+	{                                                                        \
+		::Reverie::Test::SkipReason() = _reason;                             \
+		return;                                                              \
 	} while (0)

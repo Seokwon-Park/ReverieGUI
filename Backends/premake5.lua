@@ -8,6 +8,17 @@ if not os.isfile(path.join(RV_LIMINAL_DIR, "Include/Liminal/Liminal.h")) then
     RV_LIMINAL_DIR = nil
 end
 
+-- Vulkan SDK 위치. 정하지 않으면 VULKAN_SDK 환경 변수를 쓰고, 없으면 Vulkan 백엔드를 만들지 않는다. 헤더만 쓴다.
+RV_VULKAN_INCLUDE_DIR = nil
+local vulkanSdk = RV_VULKAN_SDK_DIR or os.getenv("VULKAN_SDK")
+if vulkanSdk then
+    for _, name in ipairs { "Include", "include" } do
+        if not RV_VULKAN_INCLUDE_DIR and os.isfile(path.join(vulkanSdk, name, "vulkan/vulkan_core.h")) then
+            RV_VULKAN_INCLUDE_DIR = path.join(vulkanSdk, name)
+        end
+    end
+end
+
 local function BackendProject(_name, _dir, _externalInclude)
     project(_name)
         kind "StaticLib"
@@ -63,6 +74,15 @@ end
 if os.istarget("windows") then
     BackendProject("ReverieGUI.Win32", "Platform/Win32")
     BackendProject("ReverieGUI.DX11", "Renderer/DX11")
+        includedirs { "Renderer/DirectX" }
+    BackendProject("ReverieGUI.DX12", "Renderer/DX12")
+        includedirs { "Renderer/DirectX" }
+end
+
+BackendProject("ReverieGUI.OpenGL", "Renderer/OpenGL")
+
+if RV_VULKAN_INCLUDE_DIR then
+    BackendProject("ReverieGUI.Vulkan", "Renderer/Vulkan", RV_VULKAN_INCLUDE_DIR)
 end
 
 if RV_LIMINAL_DIR then
