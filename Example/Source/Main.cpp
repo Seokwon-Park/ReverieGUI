@@ -400,7 +400,7 @@ namespace
 	{
 		{ THEME_MEMBER(rounding), 16 }, { THEME_MEMBER(rowRounding), 16 }, { THEME_MEMBER(borderThickness), 4 },
 		{ THEME_MEMBER(paddingX), 20 }, { THEME_MEMBER(paddingY), 20 }, { THEME_MEMBER(gap), 20 }, { THEME_MEMBER(labelWidth), 240 }, { THEME_MEMBER(indent), 40 },
-		{ THEME_MEMBER(sliderTrackHeight), 24 }, { THEME_MEMBER(sliderHandleWidth), 24 }, { THEME_MEMBER(sliderHandleHeight), 32 }, { THEME_MEMBER(scrollbarWidth), 24 },
+		{ THEME_MEMBER(sliderTrackHeight), 24 }, { THEME_MEMBER(sliderHandleWidth), 24 }, { THEME_MEMBER(sliderHandleHeight), 32 }, { THEME_MEMBER(scrollbarWidth), 24 }, { THEME_MEMBER(splitterSize), 16 },
 		{ THEME_MEMBER(tooltipDelay), 2, 2 }, { THEME_MEMBER(submenuDelay), 2, 2 },
 	};
 	#undef THEME_MEMBER
@@ -477,6 +477,17 @@ namespace
 		}
 	}
 
+	// 처음의 창 배치. 여기에 없는 스타일 창은 떠 있다.
+	Reverie::DockNode GetDefaultLayout()
+	{
+		using Reverie::DockNode;
+		return DockNode::Column(
+		{
+			DockNode::Row({ DockNode::Window("램프"), DockNode::Window("장면") }, 3),
+			DockNode::Window("###Log", 1),
+		});
+	}
+
 	// 화면 맨 위의 메뉴 바
 	void DrawMenuBar(Reverie::Context& _context, DemoState& _state)
 	{
@@ -518,6 +529,11 @@ namespace
 					}
 				}
 			}
+			Separator(_context);
+			if (MenuItem(_context, "배치를 처음으로"))
+				_context.SetDockLayout(GetDefaultLayout());
+			if (MenuItem(_context, "창을 모두 띄우기"))
+				_context.SetDockLayout({});
 		}
 	}
 
@@ -538,11 +554,7 @@ namespace
 		// 창 밖에 그린 것은 모든 창의 아래에 깔린다
 		_context.BeginLayout("Background", _context.GetDisplayRect(), { .direction = Direction::Column, .style = { .background = theme.background } });
 		DrawMenuBar(_context, _state);
-		Spacer(_context);
-		{
-			const BoxScope hint(_context, { .padding = Padding::All(16) });
-			Text(_context, "제목 줄을 끌면 움직이고 테두리를 끌면 크기가 바뀝니다", theme.textDim);
-		}
+		DockSpace(_context);
 		_context.EndLayout();
 
 		{
@@ -687,6 +699,7 @@ int main()
 
 	window.Show();
 	DemoState demo;
+	context.SetDockLayout(GetDefaultLayout());
 
 	auto previous = std::chrono::steady_clock::now();
 	while (window.HandleEvents())

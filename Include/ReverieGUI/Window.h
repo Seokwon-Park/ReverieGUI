@@ -28,6 +28,8 @@ namespace Reverie
 	//       Text(context, "...");
 	//   }
 	//
+	// Context::SetDockLayout의 배치에 든 창은 DockSpace의 그 자리에 붙어 있고, 움직이거나 크기를 바꿀 수 없다.
+	//
 	// 자기만의 레이아웃을 쓰므로 BeginLayout과 EndLayout 사이나 다른 창 안에서는 만들 수 없다.
 	// 창끼리는 같은 라벨을 써도 된다. 제목이 바뀌는 창은 "이름###Id"로 써야 같은 창으로 남는다.
 	class WindowScope

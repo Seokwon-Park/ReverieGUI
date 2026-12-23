@@ -1,0 +1,274 @@
+#include "DockTree.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <utility>
+
+#include "ReverieGUI/Core.h"
+
+namespace Reverie
+{
+	namespace
+	{
+		float GetStart(const Rect& _rect, bool _isRow) { return _isRow ? _rect.x : _rect.y; }
+		float GetLength(const Rect& _rect, bool _isRow) { return _isRow ? _rect.w : _rect.h; }
+		float GetLength(Vec2 _size, bool _isRow) { return _isRow ? _size.x : _size.y; }
+
+		struct Share
+		{
+			float weight = 0.0f;
+			float min = 0.0f;
+			float size = 0.0f;
+			bool  fixed = false;
+		};
+
+		// 비율대로 나누되 최소보다 작아지는 칸은 최소로 고정하고 나머지끼리 다시 나눈다
+		void ShareSpace(std::vector<Share>& _shares, float _space)
+		{
+			float totalMin = 0.0f;
+			for (const Share& share : _shares)
+				totalMin += share.min;
+			if (totalMin >= _space)
+			{
+				// 모두 최소로도 들어가지 않는다. 밖으로 넘치지 않게 함께 줄인다.
+				for (Share& share : _shares)
+					share.size = totalMin > 0.0f ? share.min * _space / totalMin : 0.0f;
+				return;
+			}
+
+			for (bool again = true; again;)
+			{
+				again = false;
+				float space = _space;
+				float totalWeight = 0.0f;
+				for (const Share& share : _shares)
+				{
+					space -= share.fixed ? share.min : 0.0f;
+					totalWeight += share.fixed ? 0.0f : share.weight;
+				}
+				for (Share& share : _shares)
+				{
+					share.size = share.fixed ? share.min : space * (share.weight / totalWeight);
+					if (!share.fixed && share.size < share.min)
+						share.fixed = again = true;
+				}
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------- 배치
+
+	void DockTree::Set(const DockNode& _layout)
+	{
+		std::vector<WidgetId> used;
+		root = Build(_layout, used);
+		splitters.clear();
+		neighbors.clear();
+	}
+
+	DockTree::Node DockTree::Build(const DockNode& _source, std::vector<WidgetId>& _used)
+	{
+		// 저장한 파일에서 온 값일 수 있다
+		constexpr float MaxWeight = 1.0e6f;
+		const float weight = _source.weight > 0.0f ? std::min(_source.weight, MaxWeight) : 1.0f;    // NaN도 거른다
+
+		Node node;
+		node.weight = weight;
+		if (_source.window != InvalidWidgetId)
+		{
+			if (std::ranges::find(_used, _source.window) == _used.end())
+			{
+				_used.push_back(_source.window);
+				node.window = _source.window;
+			}
+			return node;
+		}
+
+		node.direction = _source.direction;
+		for (const DockNode& source : _source.children)
+		{
+			Node child = Build(source, _used);
+			if (child.window == InvalidWidgetId && child.children.empty())
+				continue;
+			if (child.window != InvalidWidgetId || child.direction != node.direction)
+			{
+				node.children.push_back(std::move(child));
+				continue;
+			}
+
+			// 가로 안의 가로는 한 줄로 편다. 차지하던 크기는 그대로다.
+			float total = 0.0f;
+			for (const Node& grandchild : child.children)
+				total += grandchild.weight;
+			for (Node& grandchild : child.children)
+			{
+				grandchild.weight *= child.weight / total;
+				node.children.push_back(std::move(grandchild));
+			}
+		}
+
+		if (node.children.size() == 1)
+		{
+			Node only = std::move(node.children.front());
+			only.weight = weight;
+			return only;
+		}
+		return node;
+	}
+
+	DockNode DockTree::Get() const { return Export(root); }
+
+	DockNode DockTree::Export(const Node& _node)
+	{
+		DockNode result;
+		result.window = _node.window;
+		result.direction = _node.direction;
+		result.weight = _node.weight;
+		for (const Node& child : _node.children)
+			result.children.push_back(Export(child));
+		return result;
+	}
+
+	const DockTree::Node* DockTree::FindNode(const Node& _node, WidgetId _window)
+	{
+		if (_window == InvalidWidgetId)
+			return nullptr;
+		if (_node.window == _window)
+			return &_node;
+		for (const Node& child : _node.children)
+			if (const Node* found = FindNode(child, _window))
+				return found;
+		return nullptr;
+	}
+
+	std::optional<Rect> DockTree::FindRect(WidgetId _window) const
+	{
+		const Node* node = FindNode(root, _window);
+		return node != nullptr && node->visible ? std::optional(node->rect) : std::nullopt;
+	}
+
+	// ---------------------------------------------------------------- 놓기
+
+	void DockTree::ClearRects()
+	{
+		Measure(root, 0.0f, [](WidgetId) { return std::nullopt; });
+		splitters.clear();
+		neighbors.clear();
+	}
+
+	void DockTree::Arrange(const Rect& _rect, float _gap, const MeasureWindow& _measure)
+	{
+		splitters.clear();
+		neighbors.clear();
+		Measure(root, _gap, _measure);
+		if (root.visible)
+			Place(root, _rect, _gap, InvalidWidgetId);
+	}
+
+	// 자식부터: 보이는 창과 최소 크기를 모은다
+	void DockTree::Measure(Node& _node, float _gap, const MeasureWindow& _measure)
+	{
+		_node.minSize = {};
+		if (_node.window != InvalidWidgetId)
+		{
+			const std::optional<Vec2> size = _measure(_node.window);
+			_node.visible = size.has_value();
+			_node.minSize = size.value_or(Vec2{});
+			return;
+		}
+
+		_node.visible = false;
+		const bool isRow = _node.direction == Direction::Row;
+		float main = 0.0f;
+		float cross = 0.0f;
+		for (Node& child : _node.children)
+		{
+			Measure(child, _gap, _measure);
+			if (!child.visible)
+				continue;
+			main += GetLength(child.minSize, isRow) + (_node.visible ? _gap : 0.0f);
+			cross = std::max(cross, GetLength(child.minSize, !isRow));
+			_node.visible = true;
+		}
+		_node.minSize = isRow ? Vec2{ main, cross } : Vec2{ cross, main };
+	}
+
+	// 부모부터: 보이는 자식끼리 자리를 나눈다
+	void DockTree::Place(Node& _node, const Rect& _rect, float _gap, WidgetId _id)
+	{
+		_node.rect = _rect;
+		if (_node.window != InvalidWidgetId)
+			return;
+
+		const bool isRow = _node.direction == Direction::Row;
+		std::vector<std::size_t> shown;
+		std::vector<Share> shares;
+		for (std::size_t i = 0; i < _node.children.size(); ++i)
+		{
+			const Node& child = _node.children[i];
+			if (!child.visible)
+				continue;
+			shown.push_back(i);
+			shares.push_back({ .weight = child.weight, .min = GetLength(child.minSize, isRow) });
+		}
+		const float gaps = _gap * static_cast<float>(shown.size() - 1);
+		ShareSpace(shares, std::max(0.0f, GetLength(_rect, isRow) - gaps));
+
+		// 양 끝을 반올림해야 오차가 쌓이지 않는다
+		float cursor = GetStart(_rect, isRow);
+		float previousEnd = 0.0f;
+		for (std::size_t i = 0; i < shown.size(); ++i)
+		{
+			const float begin = std::round(cursor);
+			const float end = std::round(cursor + shares[i].size);
+			const auto slice = [&](float _begin, float _end) { return isRow ? Rect{ _begin, _rect.y, _end - _begin, _rect.h } : Rect{ _rect.x, _begin, _rect.w, _end - _begin }; };
+
+			const WidgetId childId = HashId(static_cast<std::uint64_t>(shown[i]), _id);
+			if (i > 0)
+			{
+				splitters.push_back({ .id = HashId("##Splitter", childId), .direction = _node.direction, .rect = slice(previousEnd, begin) });
+				neighbors.push_back({ .parent = &_node, .before = shown[i - 1], .after = shown[i] });
+			}
+			Place(_node.children[shown[i]], slice(begin, end), _gap, childId);
+			previousEnd = end;
+			cursor += shares[i].size + _gap;
+		}
+	}
+
+	void DockTree::MoveSplitter(std::size_t _index, float _position)
+	{
+		RV_ASSERT(_index < splitters.size());
+		const bool isRow = splitters[_index].direction == Direction::Row;
+		Node& parent = *neighbors[_index].parent;
+		Node& before = parent.children[neighbors[_index].before];
+		Node& after = parent.children[neighbors[_index].after];
+
+		const float oldSize = GetLength(before.rect, isRow);
+		const float total = oldSize + GetLength(after.rect, isRow);
+		const float min = GetLength(before.minSize, isRow);
+		const float max = total - GetLength(after.minSize, isRow);
+		if (min > max)
+			return;
+		const float size = std::clamp(std::round(_position - GetStart(before.rect, isRow)), min, max);
+		if (size == oldSize)
+			return;
+
+		// 최소에 걸린 칸은 비율과 크기가 다르다. 보이는 칸의 비율을 지금 크기에 맞춰야 두 칸만 바뀐다.
+		// 합은 그대로 두어서 닫혀 있는 칸이 돌아올 때의 크기에 영향을 주지 않는다.
+		float totalWeight = 0.0f;
+		float totalSize = 0.0f;
+		for (const Node& child : parent.children)
+		{
+			totalWeight += child.visible ? child.weight : 0.0f;
+			totalSize += child.visible ? GetLength(child.rect, isRow) : 0.0f;
+		}
+		for (Node& child : parent.children)
+		{
+			if (!child.visible)
+				continue;
+			const float length = &child == &before ? size : &child == &after ? total - size : GetLength(child.rect, isRow);
+			child.weight = std::max(length, 1.0f) * totalWeight / totalSize;    // 0이 되면 다시 커질 수 없다
+		}
+	}
+}

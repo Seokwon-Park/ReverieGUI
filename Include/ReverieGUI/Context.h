@@ -25,6 +25,8 @@ namespace Reverie
 {
 	class LayoutTree;
 	class TextEditor;
+	class DockTree;
+	struct DockNode;
 	struct MenuItemDesc;
 
 	// 운영체제의 클립보드. 글자는 UTF-8이다.
@@ -174,6 +176,12 @@ namespace Reverie
 		[[nodiscard]] WidgetId GetHoveredWindow() const { return mouseTarget.window; }   // 마우스 아래의 맨 앞 창이나 팝업
 		[[nodiscard]] WidgetId GetActiveWindow() const { return activeWindow; }     // 마지막으로 누르거나 연 창. 창 밖을 누르면 없다
 
+		// 창을 붙여 두는 배치. DockSpace가 그 자리를 만든다. 프레임 안에서 바꾸면 다음 프레임부터 적용된다.
+		// 앱을 끌 때 GetDockLayout을 저장했다가 켤 때 되돌리면 사용자가 바꾼 크기가 남는다. 빈 DockNode면 모든 창이 떠 있다.
+		void SetDockLayout(DockNode _layout);
+		[[nodiscard]] DockNode GetDockLayout() const;
+		[[nodiscard]] bool     IsWindowDocked(WidgetId _id) const;    // 이번 프레임의 DockSpace 뒤에 부른다
+
 		// 팝업. 그리는 것은 PopupScope이고 _id는 그 자리에서 GetId("이름")으로 얻은 값이다.
 		// _anchor의 아래에 열고, 자리가 모자라면 위에 연다. 주지 않으면 마우스 위치에 연다.
 		// 팝업 안에서 열면 그 팝업의 자식이 되어 함께 떠 있고, 밖에서 열면 떠 있던 것을 모두 닫는다.
@@ -232,16 +240,20 @@ namespace Reverie
 		friend class MenuScope;
 		friend bool MenuItem(Context& _context, std::string_view _label, const MenuItemDesc& _desc);
 		friend void Tooltip(Context& _context, std::string_view _text);
+		friend void DockSpace(Context& _context);
 
 		static constexpr WidgetId TooltipId = HashId("##ReverieTooltip", InvalidWidgetId);
 		static constexpr WidgetId DragLabelId = HashId("##ReverieDragLabel", InvalidWidgetId);
 
 		struct WindowState
 		{
-			Rect          rect;                 // 사용자가 정한 위치
+			Rect          rect;                 // 사용자가 정한 위치. 붙어 있는 동안에는 떠 있던 곳이 남아 있다
 			Rect          shown;                // 화면 밖으로 나가지 않게 당긴 위치
 			Rect          hitRect;              // 크기를 바꾸는 바깥쪽 테두리까지 포함한다
+			Vec2          minSize;
 			bool          placed = false;       // rect가 정해졌다
+			bool          docked = false;
+			bool          hidden = false;       // 붙은 창이 막 나타나서 아직 자리가 없다. 한 프레임만 그리지 않는다
 			std::uint64_t lastFrame = 0;        // 마지막으로 불린 프레임
 			DrawList      drawList;
 		};
@@ -297,6 +309,7 @@ namespace Reverie
 		WindowState& BeginLayer(WidgetId _id);
 		void         EndLayer();
 		WindowState& BeginWindow(WidgetId _id, const Rect& _initialRect);
+		void         OrderWindow(WidgetId _id);    // 떠 있는 창은 맨 앞으로, 붙은 창은 맨 뒤로 옮긴다
 		void         BeginFloating(WidgetId _id, const BoxDesc& _root, std::function<Vec2(Vec2)> _place);    // 크기를 내용에 맞춘다
 		void         EndFloating();
 
@@ -312,6 +325,8 @@ namespace Reverie
 		void UpdateDrag();
 		void UpdateFocus();
 		void UpdateDropTarget();
+		void UpdateDockSplitters();
+		void ArrangeDock(DrawList& _draw, const Rect& _rect);
 		void DrawDragLabel();
 		void DrawDropMark();
 
@@ -370,6 +385,7 @@ namespace Reverie
 
 		std::unordered_map<WidgetId, WindowState> windows;                             // 닫힌 창도 위치를 기억한다
 		std::vector<WidgetId>                     windowOrder;                         // 뒤에서 앞으로
+		Rect                                      windowArea;                          // 떠 있는 창의 제목 줄이 나갈 수 없는 범위
 		std::vector<PopupState>                   popups;                              // 떠 있는 것. 부모에서 자식으로
 		WidgetId                                  currentWindow = InvalidWidgetId;     // 지금 창이나 팝업 안이면 그 ID
 		WidgetId                                  currentMenuBar = InvalidWidgetId;    // 지금 MenuBarScope 안이면 그 ID
@@ -383,6 +399,10 @@ namespace Reverie
 		bool        tooltipShown = false;
 		Vec2        rightPressPosition;
 		MouseTarget rightPressTarget;
+
+		std::unique_ptr<DockTree> dock;
+		std::unique_ptr<DockNode> nextDockLayout;    // 다음 프레임에 적용할 것
+		std::uint64_t             dockFrame = 0;     // 마지막으로 DockSpace를 부른 프레임
 
 		DragState              drag;                              // 누르고 있는 위젯이 끌 수 있는 것이면 그 값
 		std::vector<DropEntry> dropTargets;                       // 지난 프레임에 불린 순서. UpdateDropTarget 뒤로는 이번 프레임의 것

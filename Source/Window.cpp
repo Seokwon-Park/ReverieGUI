@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "DockTree.h"
 #include "ReverieGUI/Context.h"
 #include "WidgetStyle.h"
 
@@ -63,7 +64,7 @@ namespace Reverie
 		}
 
 		// 최소 크기에 걸리면 끄는 변이 멈춘다. 반대쪽 변은 움직이지 않는다.
-		Rect Resize(const Rect& _rect, int _edges, Vec2 _delta, Vec2 _minSize)
+		Rect Resize(const Rect& _rect, int _edges, Vec2 _delta, Vec2 _minSize, float _top)
 		{
 			Rect result = _rect;
 			if ((_edges & EdgeLeft) != 0)
@@ -78,8 +79,8 @@ namespace Reverie
 
 			if ((_edges & EdgeTop) != 0)
 			{
-				// 제목 줄이 화면 위로 나가면 다시 잡을 수 없다
-				result.y = std::max(0.0f, std::min(_rect.y + _delta.y, _rect.Bottom() - _minSize.y));
+				// 제목 줄이 _top 위로 나가면 다시 잡을 수 없다
+				result.y = std::max(_top, std::min(_rect.y + _delta.y, _rect.Bottom() - _minSize.y));
 				result.h = _rect.Bottom() - result.y;
 			}
 			else if ((_edges & EdgeBottom) != 0)
@@ -89,13 +90,13 @@ namespace Reverie
 			return result;
 		}
 
-		// 제목 줄을 언제나 다시 잡을 수 있게 화면 안에 남긴다
-		Rect KeepReachable(const Rect& _rect, Vec2 _displaySize, float _titleHeight)
+		// 제목 줄을 언제나 다시 잡을 수 있게 _area 안에 남긴다
+		Rect KeepReachable(const Rect& _rect, const Rect& _area, float _titleHeight)
 		{
 			const float visible = std::min(_rect.w, _titleHeight * 2.0f);
 			Rect result = _rect;
-			result.x = std::max(visible - _rect.w, std::min(_rect.x, _displaySize.x - visible));
-			result.y = std::max(0.0f, std::min(_rect.y, _displaySize.y - _titleHeight));
+			result.x = std::max(_area.x + visible - _rect.w, std::min(_rect.x, _area.Right() - visible));
+			result.y = std::max(_area.y, std::min(_rect.y, _area.Bottom() - _titleHeight));
 			return result;
 		}
 	}
@@ -105,35 +106,44 @@ namespace Reverie
 		, id(_context.GetId(_title))
 		, titleId(HashId("##Title", id))
 		, resizeId(HashId("##Resize", id))
-		, resizable(_desc.resizable)
+		, resizable(_desc.resizable && !_context.IsWindowDocked(id))
 	{
 		const Theme& theme = context.GetTheme();
 		const InputState& input = context.GetInput();
 		const float titleHeight = GetControlHeight(context);
 		const Vec2 minSize = { std::max(_desc.minSize.x, titleHeight * 2.0f), std::max(_desc.minSize.y, titleHeight * 2.0f) };
 		Context::WindowState& window = context.BeginWindow(id, _desc.rect);
+		window.minSize = minSize;
 
 		// 레이아웃보다 먼저 옮겨야 창이 마우스보다 한 프레임 늦게 따라오지 않는다
 		(void)context.ButtonBehavior(titleId);
 		const WidgetId active = context.GetActiveId();
 		if (active == titleId && input.IsPressed(MouseButton::Left))
 			context.windowGrab = window.shown;
-		if (context.dragging && (active == titleId || active == resizeId))
+		if (!window.docked && context.dragging && (active == titleId || active == resizeId))
 		{
 			const Rect& grab = context.windowGrab;
 			const Vec2 delta = { input.mousePosition.x - context.lastPressPosition.x, input.mousePosition.y - context.lastPressPosition.y };
 			window.rect = active == titleId
-				? KeepReachable({ grab.x + delta.x, grab.y + delta.y, grab.w, grab.h }, context.GetDisplaySize(), titleHeight)
-				: Resize(grab, static_cast<int>(context.GetActiveValue()), delta, minSize);
+				? KeepReachable({ grab.x + delta.x, grab.y + delta.y, grab.w, grab.h }, context.windowArea, titleHeight)
+				: Resize(grab, static_cast<int>(context.GetActiveValue()), delta, minSize, context.windowArea.y);
 		}
 		window.rect = { std::round(window.rect.x), std::round(window.rect.y), std::max(std::round(window.rect.w), minSize.x), std::max(std::round(window.rect.h), minSize.y) };
 
 		// 앱의 창이 작아져서 당겨진 것은 저장하지 않는다. 다시 커지면 원래 자리로 돌아간다.
-		rect = KeepReachable(window.rect, context.GetDisplaySize(), titleHeight);
+		rect = KeepReachable(window.rect, context.windowArea, titleHeight);
+		window.hidden = false;
+		if (window.docked)
+		{
+			// 막 나타난 창의 자리는 다음 프레임에 생긴다. 그동안 크기를 바꾸지 않아야 스크롤 위치가 남는다.
+			const std::optional<Rect> place = context.dock->FindRect(id);
+			window.hidden = !place;
+			rect = place ? *place : !window.shown.IsEmpty() ? window.shown : rect;
+		}
 		if (rect != window.shown)
 			context.contentMoved = true;
 		window.shown = rect;
-		window.hitRect = resizable ? Expand(rect, ResizeOutside) : rect;
+		window.hitRect = window.hidden ? Rect{} : resizable ? Expand(rect, ResizeOutside) : rect;
 
 		context.BeginLayout(_title, rect,
 		{

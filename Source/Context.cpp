@@ -6,6 +6,7 @@
 #include <utility>
 #include <variant>
 
+#include "DockTree.h"
 #include "FontAtlas.h"
 #include "LayoutTree.h"
 #include "TextEditor.h"
@@ -17,6 +18,7 @@ namespace Reverie
 		: atlas(std::make_unique<FontAtlas>())
 		, textEditor(std::make_unique<TextEditor>())
 		, layout(std::make_unique<LayoutTree>())
+		, dock(std::make_unique<DockTree>())
 	{
 	}
 
@@ -260,6 +262,12 @@ namespace Reverie
 		mouseCursor = MouseCursor::Arrow;
 		lastWidgetId = InvalidWidgetId;
 		tooltipShown = false;
+		windowArea = GetDisplayRect();
+		if (nextDockLayout != nullptr)
+		{
+			dock->Set(*nextDockLayout);
+			nextDockLayout.reset();
+		}
 
 		drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
 		drawData.lists.clear();   // 지난 프레임의 결과는 여기서 무효가 된다
@@ -312,7 +320,7 @@ namespace Reverie
 		addList(drawList);
 		for (const WidgetId id : windowOrder)
 		{
-			if (const WindowState& window = windows.at(id); window.lastFrame == frameCount)
+			if (const WindowState& window = windows.at(id); window.lastFrame == frameCount && !window.hidden)
 				addList(window.drawList);
 		}
 		CloseMissingPopups();
@@ -549,11 +557,20 @@ namespace Reverie
 
 	void Context::RaiseWindow(WidgetId _id)
 	{
-		const auto found = std::ranges::find(windowOrder, _id);
-		if (found == windowOrder.end())
+		if (std::ranges::find(windowOrder, _id) == windowOrder.end())
 			return;    // 아직 한 번도 열지 않았다. 열면 맨 앞에 나타난다
-		std::rotate(found, found + 1, windowOrder.end());
+		OrderWindow(_id);
 		activeWindow = _id;
+	}
+
+	void Context::OrderWindow(WidgetId _id)
+	{
+		// 붙은 창끼리는 겹치지 않으므로 순서가 상관없다
+		const auto found = std::ranges::find(windowOrder, _id);
+		if (windows.at(_id).docked)
+			std::rotate(windowOrder.begin(), found, found + 1);
+		else
+			std::rotate(found, found + 1, windowOrder.end());
 	}
 
 	Context::MouseTarget Context::FindMouseTarget(std::uint64_t _frame) const
@@ -674,12 +691,15 @@ namespace Reverie
 			window.rect = _initialRect;
 			window.placed = true;
 		}
-		if (window.lastFrame == 0 || window.lastFrame + 1 < frameCount)
+		if (window.lastFrame == 0)
+			windowOrder.push_back(_id);
+		if (const bool docked = IsWindowDocked(_id); window.docked != docked)
 		{
-			if (window.lastFrame == 0)
-				windowOrder.push_back(_id);
-			RaiseWindow(_id);
+			window.docked = docked;
+			OrderWindow(_id);
 		}
+		if (window.lastFrame + 1 < frameCount || window.lastFrame == 0)
+			RaiseWindow(_id);
 		return BeginLayer(_id);
 	}
 
