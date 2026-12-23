@@ -1,7 +1,6 @@
 #include "ReverieGUI/Popup.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 
 #include "ReverieGUI/Context.h"
@@ -31,28 +30,6 @@ namespace Reverie
 		BoxStyle GetPopupStyle(const Theme& _theme)
 		{
 			return { .background = _theme.panel, .border = _theme.border, .borderThickness = BorderThickness, .rounding = _theme.rounding };
-		}
-
-		// 목록의 줄은 위젯보다 낮아서 더 많이 보인다
-		Padding GetRowPadding(const Theme& _theme) { return Padding::Symmetric(_theme.paddingX, _theme.paddingY * 0.5f); }
-
-		float GetRowHeight(const Context& _context)
-		{
-			const Font* font = _context.GetDefaultFont();
-			return (font != nullptr ? font->GetHeight() : 0.0f) + _context.GetTheme().paddingY;
-		}
-
-		// 아래로 뾰족한 삼각형. 글꼴에 없을 수 있어서 직접 그린다
-		void DrawArrow(DrawList& _draw, const Rect& _rect, Color _color)
-		{
-			constexpr int Rows = 5;
-			const float x = _rect.x + _rect.w * 0.5f;
-			const float y = std::floor(_rect.y + (_rect.h - Rows) * 0.5f);
-			for (int i = 0; i < Rows; ++i)
-			{
-				const float half = static_cast<float>(Rows - i);
-				_draw.AddRectFilled({ x - half, y + static_cast<float>(i), half * 2.0f, 1.0f }, _color);
-			}
 		}
 	}
 
@@ -221,7 +198,7 @@ namespace Reverie
 				Text(_context, _desc.hint, theme.textDim);
 		}
 		const BoxScope arrow(_context, { .width = Size::Fixed(10.0f), .height = Size::Grow() });
-		_context.SetBoxDrawing([color = theme.textDim](DrawList& _draw, const Rect& _rect) { DrawArrow(_draw, _rect, color); });
+		_context.SetBoxDrawing([color = theme.textDim](DrawList& _draw, const Rect& _rect) { DrawArrow(_draw, _rect, Direction::Column, color); });
 		return changed;
 	}
 

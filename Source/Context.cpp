@@ -495,6 +495,12 @@ namespace Reverie
 		return found != scrolls.end() ? found->second.offset : 0.0f;
 	}
 
+	bool Context::IsExpanded(WidgetId _id, bool _default) const
+	{
+		const auto found = expanded.find(_id);
+		return found != expanded.end() ? found->second : _default;
+	}
+
 	ButtonState Context::ButtonBehavior(WidgetId _id)
 	{
 		const auto found = layoutRects.find(_id);
@@ -600,12 +606,13 @@ namespace Reverie
 		window.lastFrame = frameCount;
 		window.drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
 
-		outerLayers.push_back({ std::move(layout), inLayout, currentWindow, currentDrawList });
+		outerLayers.push_back({ std::move(layout), inLayout, currentWindow, currentDrawList, treeDepth });
 		if (spareLayouts.empty())
 			spareLayouts.push_back(std::make_unique<LayoutTree>());
 		layout = std::move(spareLayouts.back());
 		spareLayouts.pop_back();
 		inLayout = false;
+		treeDepth = 0;
 		currentWindow = _id;
 		currentDrawList = &window.drawList;
 		return window;
@@ -620,6 +627,7 @@ namespace Reverie
 		inLayout = outer.inLayout;
 		currentWindow = outer.window;
 		currentDrawList = outer.drawList;
+		treeDepth = outer.treeDepth;
 		outerLayers.pop_back();
 	}
 

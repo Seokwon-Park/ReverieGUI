@@ -234,6 +234,14 @@ namespace
 		return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
 	}
 
+	struct SceneItem
+	{
+		std::string name;
+		int         parent = -1;    // 없으면 맨 바깥이다
+		bool        visible = true;
+		float       position[3] = {};
+	};
+
 	struct DemoState
 	{
 		bool  lampOn = false;
@@ -248,12 +256,68 @@ namespace
 		std::string name = "램프";
 		std::string memo;
 		std::vector<std::string> log;
+
+		std::vector<SceneItem> scene = { { "방" }, { "책상", 0 }, { "램프", 1 }, { "컵", 1 }, { "창문", 0 }, { "마당" }, { "나무", 5 } };
+		int selected = 2;
+		int sceneTab = 0;
 	};
 
 	Reverie::Color Mix(Reverie::Color _from, Reverie::Color _to, float _ratio)
 	{
 		const auto mix = [&](int _a, int _b) { return static_cast<std::uint8_t>(_a + (_b - _a) * _ratio); };
 		return Reverie::Color::FromBytes(mix(_from.R(), _to.R()), mix(_from.G(), _to.G()), mix(_from.B(), _to.B()));
+	}
+
+	// _parent의 자식을 모두 그린다. 펼친 자식 안에서는 다시 자신을 부른다.
+	void DrawSceneTree(Reverie::Context& _context, DemoState& _state, int _parent)
+	{
+		using namespace Reverie;
+
+		for (int i = 0; i < static_cast<int>(_state.scene.size()); ++i)
+		{
+			if (_state.scene[static_cast<std::size_t>(i)].parent != _parent)
+				continue;
+
+			// 이름은 겹칠 수 있고 바뀌기도 하므로 번호를 ID로 쓴다
+			const std::string label = _state.scene[static_cast<std::size_t>(i)].name + "###" + std::to_string(i);
+			const bool leaf = std::ranges::find(_state.scene, i, &SceneItem::parent) == _state.scene.end();
+			const TreeScope node(_context, label, { .selected = i == _state.selected, .leaf = leaf, .defaultOpen = true });
+			if (node.IsClicked())
+				_state.selected = i;
+			if (node.IsDoubleClicked() && !leaf)
+				_context.SetExpanded(node.GetId(), !_context.IsExpanded(node.GetId(), true));
+			if (node)
+				DrawSceneTree(_context, _state, i);
+		}
+	}
+
+	void DrawScene(Reverie::Context& _context, DemoState& _state)
+	{
+		using namespace Reverie;
+
+		constexpr std::array<std::string_view, 2> TabNames = { "계층", "속성" };
+		const Theme& theme = _context.GetTheme();
+
+		const WindowScope window(_context, "장면", { .rect = { 510, 12, 420, 330 }, .minSize = { 240, 160 } });
+		Tabs(_context, "Views", _state.sceneTab, TabNames);
+		if (_state.sceneTab == 0)
+		{
+			const ScrollScope list(_context, "Tree", { .padding = Padding::All(4), .style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding } });
+			DrawSceneTree(_context, _state, -1);
+			return;
+		}
+
+		SceneItem& item = _state.scene[static_cast<std::size_t>(_state.selected)];
+		const ScrollScope list(_context, "Properties", { .gap = 6 });
+		InputText(_context, "이름", item.name);
+		if (const SectionScope section(_context, "위치"); section)
+		{
+			DragFloat(_context, "X", item.position[0]);
+			DragFloat(_context, "Y", item.position[1]);
+			DragFloat(_context, "Z", item.position[2]);
+		}
+		if (const SectionScope section(_context, "표시", { .defaultOpen = false }); section)
+			Checkbox(_context, "보이기", item.visible);
 	}
 
 	void DrawDemo(Reverie::Context& _context, DemoState& _state)
@@ -277,7 +341,7 @@ namespace
 		_context.EndLayout();
 
 		{
-			const WindowScope window(_context, "램프", { .rect = { 40, 12, 480, 520 }, .minSize = { 340, 160 }, .padding = Padding::All(20), .gap = 12 });
+			const WindowScope window(_context, "램프", { .rect = { 16, 12, 480, 520 }, .minSize = { 340, 160 }, .padding = Padding::All(20), .gap = 12 });
 
 			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 12, .alignY = Align::Center });
@@ -349,9 +413,11 @@ namespace
 			TextWrapped(_context, "이름을 바꾸면 위의 버튼도 바뀝니다. 위치 칸은 좌우로 끌거나 더블클릭해 숫자를 치면 바뀝니다.", theme.textDim);
 		}
 
+		DrawScene(_context, _state);
+
 		if (_state.showLog)
 		{
-			const WindowScope window(_context, "기록 (" + std::to_string(_state.log.size()) + ")###Log", { .rect = { 440, 260, 360, 240 }, .open = &_state.showLog });
+			const WindowScope window(_context, "기록 (" + std::to_string(_state.log.size()) + ")###Log", { .rect = { 510, 354, 420, 178 }, .open = &_state.showLog });
 			// 목록을 우클릭하면 메뉴가 열린다
 			if (_context.IsRightClicked(_context.GetId("List")))
 				_context.OpenPopup(_context.GetId("Menu"));

@@ -158,6 +158,11 @@ namespace Reverie
 		[[nodiscard]] float GetScroll(WidgetId _id) const;
 		void SetScroll(WidgetId _id, float _offset) { scrolls[_id].offset = _offset; }
 
+		// TreeScope와 SectionScope가 펼쳐졌는지. 한 번도 바꾸지 않았으면 _default다.
+		// 화면에서 사라졌다 돌아와도 남아 있다.
+		[[nodiscard]] bool IsExpanded(WidgetId _id, bool _default = false) const;
+		void SetExpanded(WidgetId _id, bool _expanded) { expanded[_id] = _expanded; }
+
 		// 창. 만드는 것은 WindowScope이고 _id는 그 자리에서 GetId("제목")으로 얻은 값이다.
 		// 위치와 크기는 창을 닫았다 열어도 남아 있다. 앱을 끌 때 GetWindowRect를 저장했다가 켤 때 SetWindowRect로 되돌린다.
 		[[nodiscard]] std::optional<Rect> GetWindowRect(WidgetId _id) const;
@@ -211,6 +216,7 @@ namespace Reverie
 		friend class ScrollScope;    // 휠을 쓰고 안쪽 위젯의 포커스를 살핀다
 		friend class WindowScope;    // 창을 옮기고 크기를 바꾼다
 		friend class PopupScope;
+		friend class TreeScope;      // 들여쓰기의 깊이를 센다
 		friend void Tooltip(Context& _context, std::string_view _text);
 
 		static constexpr WidgetId TooltipId = HashId("##ReverieTooltip", InvalidWidgetId);
@@ -254,6 +260,7 @@ namespace Reverie
 			bool                        inLayout = false;
 			WidgetId                    window = InvalidWidgetId;
 			DrawList*                   drawList = nullptr;
+			int                         treeDepth = 0;
 		};
 
 		WindowState& BeginLayer(WidgetId _id);
@@ -320,6 +327,8 @@ namespace Reverie
 			float shown = 0.0f;    // 지난 레이아웃이 실제로 민 거리
 		};
 		std::unordered_map<WidgetId, ScrollState> scrolls;
+		std::unordered_map<WidgetId, bool>        expanded;
+		int                                       treeDepth = 0;          // 지금 층에서 열려 있는 TreeScope의 수
 		bool                                      contentMoved = false;   // 지난 프레임에 스크롤이나 창이 움직여서 hotId가 낡았다
 		bool                                      pressWaited = false;    // 그 때문에 누름을 한 번 미뤘다
 

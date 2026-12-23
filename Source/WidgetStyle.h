@@ -1,4 +1,6 @@
 #pragma once
+#include <cmath>
+
 #include "ReverieGUI/Context.h"
 #include "ReverieGUI/Widgets.h"
 
@@ -26,6 +28,30 @@ namespace Reverie
 	{
 		const Font* font = _context.GetDefaultFont();
 		return (font != nullptr ? font->GetHeight() : 0.0f) + _context.GetTheme().paddingY * 2.0f;
+	}
+
+	// 목록의 줄은 위젯보다 낮아서 더 많이 보인다
+	inline Padding GetRowPadding(const Theme& _theme) { return Padding::Symmetric(_theme.paddingX, _theme.paddingY * 0.5f); }
+
+	inline float GetRowHeight(const Context& _context)
+	{
+		const Font* font = _context.GetDefaultFont();
+		return (font != nullptr ? font->GetHeight() : 0.0f) + _context.GetTheme().paddingY;
+	}
+
+	// 가운데에 그리는 삼각형. Row면 오른쪽, Column이면 아래를 가리킨다. 글꼴에 없을 수 있어서 직접 그린다
+	inline void DrawArrow(DrawList& _draw, const Rect& _rect, Direction _direction, Color _color)
+	{
+		constexpr int Length = 5;
+		const bool isRow = _direction == Direction::Row;
+		const float x = std::floor(_rect.x + (_rect.w - (isRow ? Length : 0)) * 0.5f);
+		const float y = std::floor(_rect.y + (_rect.h - (isRow ? 0 : Length)) * 0.5f);
+		for (int i = 0; i < Length; ++i)
+		{
+			const float half = static_cast<float>(Length - i);
+			const float offset = static_cast<float>(i);
+			_draw.AddRectFilled(isRow ? Rect{ x + offset, y - half, 1.0f, half * 2.0f } : Rect{ x - half, y + offset, half * 2.0f, 1.0f }, _color);
+		}
 	}
 
 	// [라벨 | 칸]으로 그리는 위젯의 라벨
