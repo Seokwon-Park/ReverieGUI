@@ -75,13 +75,17 @@ namespace Reverie
 
 		Node node;
 		node.weight = weight;
-		if (_source.window != InvalidWidgetId)
+		if (!_source.windows.empty())
 		{
-			if (std::ranges::find(_used, _source.window) == _used.end())
+			for (const WidgetId window : _source.windows)
 			{
-				_used.push_back(_source.window);
-				node.window = _source.window;
+				if (window == InvalidWidgetId || std::ranges::find(_used, window) != _used.end())
+					continue;
+				_used.push_back(window);
+				node.windows.push_back(window);
 			}
+			if (!node.windows.empty())
+				node.selected = std::ranges::find(node.windows, _source.selected) != node.windows.end() ? _source.selected : node.windows.front();
 			return node;
 		}
 
@@ -89,9 +93,9 @@ namespace Reverie
 		for (const DockNode& source : _source.children)
 		{
 			Node child = Build(source, _used);
-			if (child.window == InvalidWidgetId && child.children.empty())
+			if (child.windows.empty() && child.children.empty())
 				continue;
-			if (child.window != InvalidWidgetId || child.direction != node.direction)
+			if (!child.windows.empty() || child.direction != node.direction)
 			{
 				node.children.push_back(std::move(child));
 				continue;
@@ -122,7 +126,8 @@ namespace Reverie
 	DockNode DockTree::Export(const Node& _node)
 	{
 		DockNode result;
-		result.window = _node.window;
+		result.windows = _node.windows;
+		result.selected = _node.selected;
 		result.direction = _node.direction;
 		result.weight = _node.weight;
 		for (const Node& child : _node.children)
@@ -134,7 +139,7 @@ namespace Reverie
 	{
 		if (_window == InvalidWidgetId)
 			return nullptr;
-		if (_node.window == _window)
+		if (std::ranges::find(_node.windows, _window) != _node.windows.end())
 			return &_node;
 		for (const Node& child : _node.children)
 			if (const Node* found = FindNode(child, _window))
@@ -145,14 +150,32 @@ namespace Reverie
 	std::optional<Rect> DockTree::FindRect(WidgetId _window) const
 	{
 		const Node* node = FindNode(root, _window);
-		return node != nullptr && node->visible ? std::optional(node->rect) : std::nullopt;
+		return node != nullptr && std::ranges::find(node->tabs, _window) != node->tabs.end() ? std::optional(node->rect) : std::nullopt;
+	}
+
+	WidgetId DockTree::GetFrontTab(WidgetId _window) const
+	{
+		const Node* node = FindNode(root, _window);
+		return node != nullptr ? node->front : InvalidWidgetId;
+	}
+
+	std::span<const WidgetId> DockTree::GetTabs(WidgetId _window) const
+	{
+		const Node* node = FindNode(root, _window);
+		return node != nullptr ? std::span<const WidgetId>(node->tabs) : std::span<const WidgetId>();
+	}
+
+	bool DockTree::IsSelected(WidgetId _window) const
+	{
+		const Node* node = FindNode(root, _window);
+		return node != nullptr && node->selected == _window;
 	}
 
 	const DockTree::Node* DockTree::FindNodeAt(const Node& _node, Vec2 _point)
 	{
 		if (!_node.visible || !_node.rect.Contains(_point))
 			return nullptr;
-		if (_node.window != InvalidWidgetId)
+		if (!_node.windows.empty())
 			return &_node;
 		for (const Node& child : _node.children)
 			if (const Node* found = FindNodeAt(child, _point))
@@ -163,16 +186,36 @@ namespace Reverie
 	std::optional<DockTree::Cell> DockTree::FindCell(Vec2 _point) const
 	{
 		const Node* node = FindNodeAt(root, _point);
-		return node != nullptr ? std::optional(Cell{ node->window, node->rect }) : std::nullopt;
+		return node != nullptr ? std::optional(Cell{ node->front, node->rect }) : std::nullopt;
+	}
+
+	void DockTree::Select(WidgetId _window)
+	{
+		if (Node* node = FindNode(_window))
+			node->selected = _window;
+	}
+
+	void DockTree::MoveTab(WidgetId _window, WidgetId _to)
+	{
+		Node* node = FindNode(_window);
+		RV_ASSERT(node != nullptr && node == FindNode(_to));
+		const auto from = std::ranges::find(node->windows, _window);
+		const auto to = std::ranges::find(node->windows, _to);
+		if (from < to)
+			std::rotate(from, from + 1, to + 1);
+		else
+			std::rotate(to, from, from + 1);
 	}
 
 	void DockTree::Remove(WidgetId _window)
 	{
-		if (Node* node = FindNode(_window))
-		{
-			node->window = InvalidWidgetId;    // 빈 칸은 Set이 버린다
-			Set(Get());
-		}
+		Node* node = FindNode(_window);
+		if (node == nullptr)
+			return;
+		const auto next = node->windows.erase(std::ranges::find(node->windows, _window));
+		if (node->selected == _window && !node->windows.empty())
+			node->selected = next != node->windows.end() ? *next : node->windows.back();
+		Set(Get());    // 빈 칸을 버린다
 	}
 
 	void DockTree::Insert(WidgetId _window, WidgetId _target, DockSide _side)
@@ -185,9 +228,17 @@ namespace Reverie
 		if (target == nullptr)
 			return;
 
+		if (_side == DockSide::Center)
+		{
+			RV_ASSERT(!target->windows.empty() && "창이 있는 칸에만 탭으로 겹칠 수 있다");
+			target->windows.push_back(_window);
+			target->selected = _window;
+			return;
+		}
+
 		const float share = _target != InvalidWidgetId ? 0.5f : 0.25f;
 		Node added;
-		added.window = _window;
+		added.windows = { _window };
 		added.weight = share;
 
 		// 두 칸으로 나눈 것을 그 자리에 넣는다. 부모와 방향이 같거나 target이 비어 있으면 Set이 정리한다.
@@ -225,11 +276,26 @@ namespace Reverie
 	void DockTree::Measure(Node& _node, float _gap, const MeasureWindow& _measure)
 	{
 		_node.minSize = {};
-		if (_node.window != InvalidWidgetId)
+		if (!_node.windows.empty())
 		{
-			const std::optional<Vec2> size = _measure(_node.window);
-			_node.visible = size.has_value();
-			_node.minSize = size.value_or(Vec2{});
+			// 고른 탭이 닫혀 있으면 가장 가까운 오른쪽, 없으면 왼쪽의 탭이 보인다
+			_node.tabs.clear();
+			_node.front = InvalidWidgetId;
+			bool passed = false;
+			bool decided = false;
+			for (const WidgetId window : _node.windows)
+			{
+				const std::optional<Vec2> size = _measure(window);
+				passed |= window == _node.selected;
+				if (!size)
+					continue;
+				_node.tabs.push_back(window);
+				_node.minSize = { std::max(_node.minSize.x, size->x), std::max(_node.minSize.y, size->y) };    // 탭을 바꿔도 크기가 그대로다
+				if (!decided)
+					_node.front = window;
+				decided = passed;
+			}
+			_node.visible = !_node.tabs.empty();
 			return;
 		}
 
@@ -253,7 +319,7 @@ namespace Reverie
 	void DockTree::Place(Node& _node, const Rect& _rect, float _gap, WidgetId _id)
 	{
 		_node.rect = _rect;
-		if (_node.window != InvalidWidgetId)
+		if (!_node.windows.empty())
 			return;
 
 		const bool isRow = _node.direction == Direction::Row;

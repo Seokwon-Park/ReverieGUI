@@ -14,6 +14,7 @@
 #include "ReverieGUI/Context.h"
 #include "ReverieGUI/Core.h"
 #include "ReverieGUI/Widgets.h"
+#include "WidgetStyle.h"
 
 namespace Reverie
 {
@@ -70,12 +71,14 @@ namespace Reverie
 			{
 				// 칸의 가운데에 십자로 놓는다. 영역 끝의 표시와 겹치지 않게 그 두께만큼 안쪽만 쓴다.
 				const float room = std::min(cell->rect.w, cell->rect.h) - (EdgeThickness + GuideGap) * 2.0f;
+				// 한가운데는 탭으로 겹치는 자리다.
 				const float size = std::min(GuideSize, std::floor((room - GuideGap * 2.0f) / 3.0f));
 				const float full = size * 3.0f + GuideGap * 2.0f;
 				const Rect cross = GetCentered(GetCenter(cell->rect), { full, full });
-				for (const DockSide side : Sides)
+				if (size >= MinGuideSize)
 				{
-					if (size >= MinGuideSize)
+					guides.push_back({ .rect = GetCentered(GetCenter(cross), { size, size }), .target = cell->window, .side = DockSide::Center });
+					for (const DockSide side : Sides)
 						guides.push_back({ .rect = GetCentered(GetCenter(GetSlice(cross, side, size)), { size, size }), .target = cell->window, .side = side });
 				}
 			}
@@ -148,6 +151,45 @@ namespace Reverie
 		}
 	}
 
+	void Context::BeginWindowMove(WidgetId _id, const Rect& _grab)
+	{
+		windowGrab = _grab;
+		movingWindow = _id;
+		moveStartRect = windows.at(_id).rect;
+		moveStartDock.reset();
+	}
+
+	// 탭의 폭이 서로 달라도 떨리지 않도록, 옮긴 뒤에 마우스가 그 탭 위에 있을 때만 옮긴다
+	void Context::ReorderMovingTab()
+	{
+		const auto getTabRect = [this](WidgetId _window) { return GetLayoutRect(GetTitleId(_window)).value_or(LayoutRect{}).rect; };
+		const std::span<const WidgetId> tabs = dock->GetTabs(movingWindow);
+		const auto current = std::ranges::find(tabs, movingWindow);
+		const float width = getTabRect(movingWindow).w;
+		const float mouse = input.mousePosition.x;
+
+		WidgetId target = InvalidWidgetId;
+		for (auto tab = current + 1; tab != tabs.end(); ++tab)
+		{
+			const Rect rect = getTabRect(*tab);
+			if (mouse < std::max(rect.x, rect.Right() - width))
+				break;
+			target = *tab;
+		}
+		for (auto tab = current; tab != tabs.begin();)
+		{
+			const Rect rect = getTabRect(*--tab);
+			if (mouse >= std::min(rect.Right(), rect.x + width))
+				break;
+			target = *tab;
+		}
+		if (target == InvalidWidgetId)
+			return;
+		if (moveStartDock == nullptr)
+			moveStartDock = std::make_unique<DockNode>(dock->Get());
+		dock->MoveTab(movingWindow, target);
+	}
+
 	// 창보다 먼저 배치를 바꿔야 떼거나 붙인 프레임에 모든 창이 새 자리에 나온다
 	void Context::UpdateWindowMove()
 	{
@@ -176,14 +218,28 @@ namespace Reverie
 
 		if (window.docked)
 		{
+			const bool isTabbed = dock->GetTabs(movingWindow).size() > 1;
+			if (isTabbed)
+			{
+				Rect strip = dock->FindRect(movingWindow).value_or(Rect{});
+				strip.h = GetControlHeight(*this);
+				if (Expand(strip, UndockDistance).Contains(input.mousePosition))
+				{
+					ReorderMovingTab();
+					return;
+				}
+			}
 			const Vec2 distance = { input.mousePosition.x - lastPressPosition.x, input.mousePosition.y - lastPressPosition.y };
 			if (distance.x * distance.x + distance.y * distance.y < UndockDistance * UndockDistance)
 				return;
-			moveStartDock = std::make_unique<DockNode>(dock->Get());
+			if (moveStartDock == nullptr)
+				moveStartDock = std::make_unique<DockNode>(dock->Get());
 			dock->Remove(movingWindow);
 			// 떠 있을 때의 크기로 돌아간다. 폭이 달라져도 잡은 곳이 제목 줄의 같은 비율에 남는다.
-			const float grabbed = (lastPressPosition.x - windowGrab.x) / windowGrab.w;
-			windowGrab = { lastPressPosition.x - window.rect.w * grabbed, windowGrab.y, window.rect.w, window.rect.h };
+			// 탭은 제목만 한 폭이므로 거리를 그대로 두어야 제목이 마우스 아래에 남는다.
+			const float offset = lastPressPosition.x - windowGrab.x;
+			const float grabbed = isTabbed ? std::min(offset, window.rect.w) : window.rect.w * offset / windowGrab.w;
+			windowGrab = { lastPressPosition.x - grabbed, windowGrab.y, window.rect.w, window.rect.h };
 			return;
 		}
 
@@ -236,7 +292,7 @@ namespace Reverie
 			const Rect icon = { guide.rect.x + inset, guide.rect.y + inset, guide.rect.w - inset * 2.0f, guide.rect.h - inset * 2.0f };
 			const Color color = isHovered ? theme.panel : theme.text;
 			dockGuideList.AddRect(icon, color, 0.0f, 1.0f);
-			dockGuideList.AddRectFilled(guide.target != InvalidWidgetId ? GetSlice(icon, guide.side, std::floor(icon.w * 0.5f)) : icon, color);
+			dockGuideList.AddRectFilled(guide.target != InvalidWidgetId && guide.side != DockSide::Center ? GetSlice(icon, guide.side, std::floor(icon.w * 0.5f)) : icon, color);
 		}
 		return true;
 	}

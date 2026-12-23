@@ -23,11 +23,6 @@ namespace Reverie
 		constexpr int EdgeRight = 4;
 		constexpr int EdgeBottom = 8;
 
-		Rect Expand(const Rect& _rect, float _amount)
-		{
-			return { _rect.x - _amount, _rect.y - _amount, _rect.w + _amount * 2.0f, _rect.h + _amount * 2.0f };
-		}
-
 		int GetEdges(const Rect& _rect, Vec2 _mouse)
 		{
 			const Rect inner = Expand(_rect, -ResizeInside);
@@ -90,6 +85,16 @@ namespace Reverie
 			return result;
 		}
 
+		// 창의 테두리를 따라 위쪽 모서리만 둥글다
+		void DrawTitleBackground(DrawList& _draw, const Rect& _rect, Color _color, float _rounding, bool _roundRight)
+		{
+			const float half = std::floor(_rect.h * 0.5f);
+			_draw.AddRectFilled(_rect, _color, _rounding);
+			_draw.AddRectFilled({ _rect.x, _rect.y + half, _rect.w, _rect.h - half }, _color);
+			if (!_roundRight)
+				_draw.AddRectFilled({ _rect.x + std::floor(_rect.w * 0.5f), _rect.y, std::ceil(_rect.w * 0.5f), half }, _color);
+		}
+
 		// 제목 줄을 언제나 다시 잡을 수 있게 _area 안에 남긴다
 		Rect KeepReachable(const Rect& _rect, const Rect& _area, float _titleHeight)
 		{
@@ -104,7 +109,7 @@ namespace Reverie
 	WindowScope::WindowScope(Context& _context, std::string_view _title, const WindowDesc& _desc)
 		: context(_context)
 		, id(_context.GetId(_title))
-		, titleId(HashId("##Title", id))
+		, titleId(GetTitleId(id))
 		, resizeId(HashId("##Resize", id))
 		, resizable(_desc.resizable && !_context.IsWindowDocked(id))
 	{
@@ -114,17 +119,20 @@ namespace Reverie
 		const Vec2 minSize = { std::max(_desc.minSize.x, titleHeight * 2.0f), std::max(_desc.minSize.y, titleHeight * 2.0f) };
 		Context::WindowState& window = context.BeginWindow(id, _desc.rect);
 		window.minSize = minSize;
+		window.title = GetVisiblePart(_title);
+
+		// 막 나타난 창의 자리는 다음 프레임에 생긴다
+		const std::optional<Rect> place = window.docked ? context.dock->FindRect(id) : std::nullopt;
+		const bool isTabbed = place && context.dock->GetTabs(id).size() > 1;
+		window.behindTab = place && context.dock->GetFrontTab(id) != id;
+		window.hidden = window.docked && (!place || window.behindTab);
+		behindTab = window.behindTab;
 
 		// 레이아웃보다 먼저 옮겨야 창이 마우스보다 한 프레임 늦게 따라오지 않는다
 		(void)context.ButtonBehavior(titleId);
 		const WidgetId active = context.GetActiveId();
-		if (active == titleId && input.IsPressed(MouseButton::Left))
-		{
-			context.windowGrab = window.shown;
-			context.movingWindow = id;    // 붙이고 떼는 것은 UpdateWindowMove가 한다
-			context.moveStartRect = window.rect;
-			context.moveStartDock.reset();
-		}
+		if (active == titleId && input.IsPressed(MouseButton::Left) && !isTabbed)
+			context.BeginWindowMove(id, window.shown);    // 붙이고 떼는 것은 UpdateWindowMove가 한다
 		if (!window.docked && context.dragging && (active == titleId || active == resizeId))
 		{
 			const Rect& grab = context.windowGrab;
@@ -137,14 +145,8 @@ namespace Reverie
 
 		// 앱의 창이 작아져서 당겨진 것은 저장하지 않는다. 다시 커지면 원래 자리로 돌아간다.
 		rect = KeepReachable(window.rect, context.windowArea, titleHeight);
-		window.hidden = false;
 		if (window.docked)
-		{
-			// 막 나타난 창의 자리는 다음 프레임에 생긴다. 그동안 크기를 바꾸지 않아야 스크롤 위치가 남는다.
-			const std::optional<Rect> place = context.dock->FindRect(id);
-			window.hidden = !place;
-			rect = place ? *place : !window.shown.IsEmpty() ? window.shown : rect;
-		}
+			rect = place ? *place : !window.shown.IsEmpty() ? window.shown : rect;    // 자리가 없는 동안 크기를 바꾸지 않아야 스크롤 위치가 남는다
 		if (rect != window.shown)
 			context.contentMoved = true;
 		window.shown = rect;
@@ -156,7 +158,12 @@ namespace Reverie
 			.padding = Padding::All(theme.borderThickness),
 			.style = { .background = theme.panel, .border = theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding },
 		});
-		AddTitleBar(_title, titleHeight, _desc.open);
+		if (window.behindTab)
+			const BoxScope space(context, { .width = Size::Grow(), .height = Size::Fixed(titleHeight) });    // 보일 때와 내용의 자리가 같다
+		else if (isTabbed)
+			AddTabBar(titleHeight, _desc.open);
+		else
+			AddTitleBar(_title, titleHeight, _desc.open);
 		body.emplace(context, "##Body", ScrollDesc{ .padding = _desc.padding, .gap = _desc.gap, .style = { .rounding = theme.rounding } });
 	}
 
@@ -177,25 +184,71 @@ namespace Reverie
 		const float rounding = std::max(0.0f, theme.rounding - theme.borderThickness);
 
 		const BoxScope bar(context, { .width = Size::Grow(), .height = Size::Fixed(_height), .gap = theme.gap, .alignY = Align::Center }, titleId);
-		context.SetBoxDrawing([color, rounding](DrawList& _draw, const Rect& _rect)
-		{
-			// 위쪽 모서리만 둥글다
-			const float half = std::floor(_rect.h * 0.5f);
-			_draw.AddRectFilled(_rect, color, rounding);
-			_draw.AddRectFilled({ _rect.x, _rect.y + half, _rect.w, _rect.h - half }, color);
-		});
+		context.SetBoxDrawing([color, rounding](DrawList& _draw, const Rect& _rect) { DrawTitleBackground(_draw, _rect, color, rounding, true); });
 		{
 			const BoxScope title(context, { .width = Size::Grow(), .padding = { theme.paddingX + 4.0f, 0.0f, 0.0f, 0.0f }, .style = { .clip = true } });
 			Text(context, GetVisiblePart(_title), active ? theme.text : theme.textDim);
 		}
-		if (_open == nullptr)
-			return;
+		if (_open != nullptr)
+			AddCloseButton(_height, *_open);
+	}
 
+	// 맨 앞의 창이 같은 칸에 있는 다른 창의 탭까지 그린다
+	void WindowScope::AddTabBar(float _height, bool* _open)
+	{
+		const Theme& theme = context.GetTheme();
+		const bool active = context.GetActiveWindow() == id;
+		const float rounding = std::max(0.0f, theme.rounding - theme.borderThickness);
+		const float padding = theme.paddingX + 4.0f;    // 제목 줄의 글자와 같은 자리에서 시작한다
+
+		const BoxScope bar(context, { .width = Size::Grow(), .height = Size::Fixed(_height), .alignY = Align::Center });
+		context.SetBoxDrawing([color = theme.titleBar, rounding](DrawList& _draw, const Rect& _rect) { DrawTitleBackground(_draw, _rect, color, rounding, true); });
+		{
+			const BoxScope row(context, { .width = Size::Grow(), .height = Size::Grow() });
+			bool isFirst = true;
+			for (const WidgetId tab : context.dock->GetTabs(id))
+			{
+				const WidgetId tabId = GetTitleId(tab);
+				const ButtonState state = context.ButtonBehavior(tabId);
+				if (context.GetActiveId() == tabId && context.GetInput().IsPressed(MouseButton::Left))
+				{
+					context.BeginWindowMove(tab, context.GetLayoutRect(tabId).value_or(LayoutRect{}).rect);
+					context.RaiseWindow(tab);    // 다음 프레임부터 앞에 나온다
+				}
+
+				// 제목의 폭까지만 커지고, 모자라면 함께 줄어든다
+				const std::string& title = context.windows.at(tab).title;
+				Font* font = context.GetDefaultFont();
+				const float width = std::ceil(font != nullptr ? font->MeasureText(title).x : 0.0f) + padding * 2.0f;
+				const BoxScope box(context,
+				{
+					.width = Size::Grow(1.0f, 0.0f, width),
+					.height = Size::Grow(),
+					.padding = Padding::Symmetric(padding, 0.0f),
+					.alignY = Align::Center,
+					.style = { .clip = true },
+				}, tabId);
+				if (tab == id)
+				{
+					const Color color = active ? theme.titleBarActive : theme.panel;
+					context.SetBoxDrawing([color, corner = isFirst ? rounding : 0.0f](DrawList& _draw, const Rect& _rect) { DrawTitleBackground(_draw, _rect, color, corner, false); });
+				}
+				Text(context, title, tab == id || state.hovered || state.held ? theme.text : theme.textDim);
+				isFirst = false;
+			}
+		}
+		if (_open != nullptr)
+			AddCloseButton(_height, *_open);
+	}
+
+	void WindowScope::AddCloseButton(float _height, bool& _open)
+	{
+		const Theme& theme = context.GetTheme();
 		constexpr float Margin = 4.0f;
 		const WidgetId closeId = HashId("##Close", id);
 		const ButtonState state = context.ButtonBehavior(closeId);
 		if (state.clicked)
-			*_open = false;
+			_open = false;
 
 		const Size size = Size::Fixed(std::max(Margin, _height - Margin * 2.0f));
 		const BoxScope slot(context, { .padding = { 0.0f, 0.0f, Margin, 0.0f } });

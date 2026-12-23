@@ -31,6 +31,11 @@ namespace Reverie
 	// DockSpace가 있으면 창을 끌어서 붙이고 뗄 수 있다. 붙은 창의 크기는 칸 사이를 끌어서 바꾼다.
 	// 옮기는 중에 Esc를 누르면 옮기기 전으로 돌아간다.
 	//
+	// 다른 창과 탭으로 겹쳐서 뒤에 있는 창도 내용은 실행된다. 값비싼 내용은 앞에 있을 때만 만들면 된다.
+	//
+	//   if (const WindowScope window(context, "통계"); window)
+	//       DrawExpensiveGraph();
+	//
 	// 자기만의 레이아웃을 쓰므로 BeginLayout과 EndLayout 사이나 다른 창 안에서는 만들 수 없다.
 	// 창끼리는 같은 라벨을 써도 된다. 제목이 바뀌는 창은 "이름###Id"로 써야 같은 창으로 남는다.
 	class WindowScope
@@ -41,8 +46,12 @@ namespace Reverie
 		WindowScope(const WindowScope&) = delete;
 		WindowScope& operator=(const WindowScope&) = delete;
 
+		[[nodiscard]] explicit operator bool() const { return !behindTab; }    // 다른 탭에 가려졌으면 false
+
 	private:
 		void AddTitleBar(std::string_view _title, float _height, bool* _open);
+		void AddTabBar(float _height, bool* _open);
+		void AddCloseButton(float _height, bool& _open);
 		void HandleResize();
 
 		Context&                   context;
@@ -50,6 +59,7 @@ namespace Reverie
 		WidgetId                   titleId;
 		WidgetId                   resizeId;
 		bool                       resizable;
+		bool                       behindTab = false;
 		Rect                       rect;    // 이번 프레임에 보이는 위치
 		std::optional<ScrollScope> body;
 	};

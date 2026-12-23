@@ -23,6 +23,14 @@ namespace Reverie
 		return _state.hovered ? _theme.fieldHovered : _theme.field;
 	}
 
+	inline Rect Expand(const Rect& _rect, float _amount)
+	{
+		return { _rect.x - _amount, _rect.y - _amount, _rect.w + _amount * 2.0f, _rect.h + _amount * 2.0f };
+	}
+
+	// 창을 끌어서 옮기는 곳. 탭으로 겹쳐 있으면 그 창의 탭이다
+	inline WidgetId GetTitleId(WidgetId _window) { return HashId("##Title", _window); }
+
 	// 모든 창 위에 뜨는 상자
 	inline BoxStyle GetPopupStyle(const Theme& _theme)
 	{

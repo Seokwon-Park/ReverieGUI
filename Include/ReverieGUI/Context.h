@@ -172,7 +172,7 @@ namespace Reverie
 		// 위치와 크기는 창을 닫았다 열어도 남아 있다. 앱을 끌 때 GetWindowRect를 저장했다가 켤 때 SetWindowRect로 되돌린다.
 		[[nodiscard]] std::optional<Rect> GetWindowRect(WidgetId _id) const;
 		void SetWindowRect(WidgetId _id, const Rect& _rect);
-		void RaiseWindow(WidgetId _id);    // 맨 앞으로 가져온다. 누르거나 새로 열면 저절로 온다
+		void RaiseWindow(WidgetId _id);    // 맨 앞으로 가져온다. 탭이면 그 탭을 고른다. 누르거나 새로 열면 저절로 온다
 		[[nodiscard]] WidgetId GetHoveredWindow() const { return mouseTarget.window; }   // 마우스 아래의 맨 앞 창이나 팝업
 		[[nodiscard]] WidgetId GetActiveWindow() const { return activeWindow; }     // 마지막으로 누르거나 연 창. 창 밖을 누르면 없다
 
@@ -254,7 +254,9 @@ namespace Reverie
 			Vec2          minSize;
 			bool          placed = false;       // rect가 정해졌다
 			bool          docked = false;
-			bool          hidden = false;       // 붙은 창이 막 나타나서 아직 자리가 없다. 한 프레임만 그리지 않는다
+			bool          hidden = false;       // 그리지 않는다. 다른 탭에 가려졌거나, 막 나타나서 아직 자리가 없다
+			bool          behindTab = false;
+			std::string   title;                // 다른 창이 그리는 탭에 쓴다
 			std::uint64_t lastFrame = 0;        // 마지막으로 불린 프레임
 			DrawList      drawList;
 		};
@@ -326,7 +328,9 @@ namespace Reverie
 		void UpdateDrag();
 		void UpdateFocus();
 		void UpdateDropTarget();
+		void BeginWindowMove(WidgetId _id, const Rect& _grab);    // _grab은 누른 제목 줄이나 탭
 		void UpdateWindowMove();
+		void ReorderMovingTab();
 		[[nodiscard]] std::optional<Vec2> MeasureDockedWindow(WidgetId _id, std::uint64_t _frame) const;    // 그 프레임에 없던 창은 값이 없다
 		[[nodiscard]] bool DrawDockGuides();    // 그린 것이 있으면 true
 		void UpdateDockSplitters();

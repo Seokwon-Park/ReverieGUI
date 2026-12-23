@@ -8,6 +8,7 @@
 
 #include "ReverieGUI/ReverieGUI.h"
 #include "TestDesk.h"
+#include "TestFont.h"
 #include "TestFramework.h"
 
 using namespace Reverie;
@@ -68,6 +69,27 @@ namespace
 
 		// WindowScope의 바깥 상자
 		Rect WindowOf(std::string_view _title) const { return Shown(Id(_title)); }
+
+		// 끌 수 있는 제목 줄이나 탭
+		Rect TabOf(std::string_view _title) const { return Shown(HashId("##Title", Id(_title))); }
+
+		void PressTab(std::string_view _title)
+		{
+			const Rect tab = TabOf(_title);
+			Press(tab.x + tab.w * 0.5f, tab.y + 6);
+		}
+
+		// 가운데의 위젯을 눌러서 어느 창이 앞에 있는지 본다
+		std::string FrontAt(float _x, float _y)
+		{
+			for (Item& item : items)
+				item.clicks = 0;
+			Click(_x, _y);
+			std::string result;
+			for (const Item& item : items)
+				result += item.clicks > 0 ? item.title : "";
+			return result;
+		}
 	};
 }
 
@@ -311,7 +333,7 @@ TEST(Dock, LayoutIsCleanedUpAndCanBeRestored)
 {
 	const WidgetId a = HashId("A", InvalidWidgetId);
 	DockDesk desk;
-	CHECK(DockNode::Window("이름###A").window == HashId("###A", InvalidWidgetId));
+	CHECK(DockNode::Window("이름###A").windows == std::vector{ HashId("###A", InvalidWidgetId) });
 	CHECK(desk.context.GetDockLayout().children.empty());
 
 	// 빈 칸, 자식이 하나인 칸, 두 번 나온 창, 쓸 수 없는 비율
@@ -325,9 +347,9 @@ TEST(Dock, LayoutIsCleanedUpAndCanBeRestored)
 	desk.Settle();
 	const DockNode layout = desk.context.GetDockLayout();
 	REQUIRE(layout.children.size() == 3);
-	CHECK(layout.children[0].window == a && layout.children[0].weight == 0.5f);
+	CHECK(layout.children[0].windows == std::vector{ a } && layout.children[0].weight == 0.5f);
 	CHECK(layout.children[1].weight == 1.5f);
-	CHECK(layout.children[2].window == HashId("C", InvalidWidgetId) && layout.children[2].weight == 4.0f);
+	CHECK(layout.children[2].windows == std::vector{ HashId("C", InvalidWidgetId) } && layout.children[2].weight == 4.0f);
 
 	const Rect before = desk.WindowOf("B");
 	DockDesk restored;
@@ -408,7 +430,7 @@ TEST(Dock, DraggingTitleUndocksInTheSameFrame)
 	desk.Release();
 	desk.Settle();
 	CHECK((desk.WindowOf("B") == Rect{ 170, 144, 120, 80 }));
-	CHECK(!desk.context.GetDockLayout().children.empty() && desk.context.GetDockLayout().children[1].window == desk.Id("C"));
+	CHECK(!desk.context.GetDockLayout().children.empty() && desk.context.GetDockLayout().children[1].windows == std::vector{ desk.Id("C") });
 }
 
 TEST(Dock, ReleasingWithoutLeavingTitleKeepsLayout)
@@ -453,7 +475,7 @@ TEST(Dock, DroppingOutsideGuidesOnlyMoves)
 	desk.context.SetDockLayout(DockNode::Row({ DockNode::Window("A"), DockNode::Window("B") }));
 	desk.Settle();
 	const std::size_t lists = desk.context.GetDrawData().lists.size();
-	for (const Vec2 mouse : { Vec2{ 100, 176 }, Vec2{ 40, 250 }, Vec2{ 202, 250 }, Vec2{ 64, 10 } })
+	for (const Vec2 mouse : { Vec2{ 100, 250 }, Vec2{ 40, 250 }, Vec2{ 202, 250 }, Vec2{ 64, 10 } })
 	{
 		const Rect rect = desk.WindowOf("C");
 		desk.Drag({ rect.x + 50, rect.y + 6 }, mouse);
@@ -482,7 +504,7 @@ TEST(Dock, DroppingOnSpaceEdgeTakesWholeSide)
 	desk.Release();
 	const DockNode layout = desk.context.GetDockLayout();
 	REQUIRE(layout.children.size() == 3);
-	CHECK(layout.direction == Direction::Row && layout.children[0].window == desk.Id("C"));
+	CHECK(layout.direction == Direction::Row && layout.children[0].windows == std::vector{ desk.Id("C") });
 	CHECK((desk.WindowOf("C") == Rect{ 0, 24, 99, 304 }));
 	CHECK(std::abs(desk.WindowOf("A").w - desk.WindowOf("B").w) <= 1.0f);
 }
@@ -500,7 +522,7 @@ TEST(Dock, SplittingAlongParentKeepsOtherSizes)
 	desk.Release();
 	const DockNode layout = desk.context.GetDockLayout();
 	REQUIRE(layout.children.size() == 4);
-	CHECK(layout.children[1].window == desk.Id("B") && layout.children[2].window == desk.Id("C"));
+	CHECK(layout.children[1].windows == std::vector{ desk.Id("B") } && layout.children[2].windows == std::vector{ desk.Id("C") });
 	CHECK(layout.children[1].weight == 1.0f && layout.children[2].weight == 1.0f);
 	CHECK(std::abs(desk.WindowOf("A").w - a.w) <= 2.0f);
 }
@@ -513,11 +535,11 @@ TEST(Dock, FirstWindowFillsEmptySpace)
 	desk.Drag({ 150, 66 }, { 202, 176 });
 	desk.Release();
 	CHECK((desk.WindowOf("A") == Rect{ 0, 24, 404, 304 }));
-	CHECK(desk.context.GetDockLayout().window == desk.Id("A"));
+	CHECK(desk.context.GetDockLayout().windows == std::vector{ desk.Id("A") });
 
 	desk.Drag({ 50, 30 }, { 80, 60 });       // 마지막 창을 떼면 다시 빈다
 	desk.Release();
-	CHECK(desk.context.GetDockLayout().window == InvalidWidgetId);
+	CHECK(desk.context.GetDockLayout().windows.empty());
 	CHECK(desk.WindowOf("A").w == 120.0f);
 
 	desk.items.push_back({ "B", false });    // 닫힌 창만 남은 배치도 비어 보인다
@@ -596,7 +618,7 @@ TEST(Dock, PreviewMatchesResult)
 	desk.context.SetDockLayout(DockNode::Row({ DockNode::Window("A"), DockNode::Window("B") }));
 	desk.Settle();
 	const std::size_t lists = desk.context.GetDrawData().lists.size();
-	desk.Drag({ 150, 66 }, { 100, 176 });    // 표시만 나온다
+	desk.Drag({ 150, 66 }, { 100, 250 });    // 표시만 나온다
 	const auto& data = desk.context.GetDrawData();
 	REQUIRE(data.lists.size() == lists + 1);
 	const std::size_t guidesOnly = data.lists.back()->GetVertices().size();
@@ -626,7 +648,7 @@ TEST(Dock, NoGuidesWithoutDockSpace)
 	desk.Drag({ 150, 66 }, { 202, 176 });
 	CHECK(desk.context.GetDrawData().lists.size() == lists);
 	desk.Release();
-	CHECK(desk.context.GetDockLayout().window == InvalidWidgetId);
+	CHECK(desk.context.GetDockLayout().windows.empty());
 
 	desk.useSpace = true;                    // 쓰다가 부르지 않게 되어도 마찬가지다
 	desk.Settle();
@@ -636,7 +658,7 @@ TEST(Dock, NoGuidesWithoutDockSpace)
 	desk.Drag({ moved.x + 20, moved.y + 6 }, { 202, 176 });
 	CHECK(desk.context.GetDrawData().lists.size() == lists);
 	desk.Release();
-	CHECK(desk.context.GetDockLayout().window == InvalidWidgetId);
+	CHECK(desk.context.GetDockLayout().windows.empty());
 
 	desk.useSpace = true;                    // 테두리를 끄는 동안에도 나오지 않는다
 	desk.Settle();
@@ -644,7 +666,7 @@ TEST(Dock, NoGuidesWithoutDockSpace)
 	desk.Drag({ rect.x - 2, rect.y + 40 }, { 202, 176 });
 	CHECK(desk.context.GetDrawData().lists.size() == lists);
 	desk.Release();
-	CHECK(desk.context.GetDockLayout().window == InvalidWidgetId);
+	CHECK(desk.context.GetDockLayout().windows.empty());
 }
 
 TEST(Dock, LosingMouseWhileMovingDoesNotDock)
@@ -687,7 +709,7 @@ TEST(Dock, SmallCellHasNoCross)
 	desk.Drag({ 150, 66 }, { 202, 59 });
 	CHECK(desk.context.GetDrawData().lists.size() == lists);
 	desk.Release();
-	CHECK(desk.context.GetDockLayout().window == desk.Id("A"));
+	CHECK(desk.context.GetDockLayout().windows == std::vector{ desk.Id("A") });
 }
 
 // 아무렇게나 떼고 붙여도 창이 사라지거나 자리가 겹치지 않는다
@@ -701,11 +723,12 @@ TEST(Dock, RandomMovesKeepLayoutValid)
 	unsigned seed = 12345;
 	const auto random = [&seed](unsigned _count) { seed = seed * 1103515245u + 12345u; return (seed >> 16) % _count; };
 	int docked = 0;
+	int tabbed = 0;
 	for (int step = 0; step < 300; ++step)
 	{
 		const std::string& title = desk.items[random(6)].title;
-		const Rect from = desk.WindowOf(title);
-		desk.Drag({ from.x + 20, from.y + 6 }, { from.x + 60, from.y + 60 });
+		const Rect from = desk.TabOf(title);
+		desk.Drag({ from.x + from.w * 0.5f, from.y + 6 }, { from.x + 60, from.y + 60 });
 		if (random(3) == 0)
 		{
 			const Vec2 edges[] = { { 3, 424 }, { 1201, 424 }, { 602, 27 }, { 602, 821 } };
@@ -713,9 +736,12 @@ TEST(Dock, RandomMovesKeepLayoutValid)
 		}
 		else
 		{
-			const Rect cell = desk.WindowOf(desk.items[random(6)].title);
-			const Vec2 offsets[] = { { -34, 0 }, { 34, 0 }, { 0, -34 }, { 0, 34 } };
-			const Vec2 offset = offsets[random(4)];
+			std::size_t target = random(6);      // 되도록 붙어 있는 창의 칸을 고른다
+			for (int i = 0; i < 6 && !desk.context.IsWindowDocked(desk.Id(desk.items[target].title)); ++i)
+				target = (target + 1) % 6;
+			const Rect cell = desk.WindowOf(desk.items[target].title);
+			const Vec2 offsets[] = { { -34, 0 }, { 34, 0 }, { 0, -34 }, { 0, 34 }, { 0, 0 } };
+			const Vec2 offset = offsets[random(5)];
 			desk.context.AddMousePosition({ cell.x + cell.w * 0.5f + offset.x, cell.y + cell.h * 0.5f + offset.y });
 		}
 		desk.Frame();
@@ -731,14 +757,372 @@ TEST(Dock, RandomMovesKeepLayoutValid)
 				continue;
 			const Rect rect = desk.WindowOf(desk.items[i].title);
 			CHECK(rect.Intersect(space) == rect && !rect.IsEmpty());
-			area += rect.w * rect.h;
 			++count;
+			bool isNew = true;
 			for (std::size_t k = 0; k < i; ++k)
-				if (desk.context.IsWindowDocked(desk.Id(desk.items[k].title)))
-					CHECK(rect.Intersect(desk.WindowOf(desk.items[k].title)).IsEmpty());
+			{
+				if (!desk.context.IsWindowDocked(desk.Id(desk.items[k].title)))
+					continue;
+				const Rect other = desk.WindowOf(desk.items[k].title);
+				CHECK(rect == other || rect.Intersect(other).IsEmpty());    // 같은 칸의 탭이거나 겹치지 않는다
+				isNew &= rect != other;
+			}
+			area += isNew ? rect.w * rect.h : 0.0f;
+			tabbed += !isNew;
 		}
 		docked += count;
 		CHECK(count == 0 || area > space.w * space.h * 0.95f);    // 나머지는 칸 사이다
 	}
-	CHECK(docked > 300);
+	CHECK(docked > 900 && tabbed > 100);
+}
+
+// ---------------------------------------------------------------- 탭
+
+// 글꼴이 없으므로 탭 하나의 폭은 여백뿐인 24픽셀이고, 탭 줄의 높이는 12픽셀이다. 테두리 1픽셀만큼 안쪽에 있다.
+
+TEST(Dock, TabsShareOneCell)
+{
+	DockDesk desk;
+	desk.context.SetDockLayout(DockNode::Row({ DockNode::Tabs({ "A", "B" }), DockNode::Window("C") }));
+	desk.Settle();
+	CHECK((desk.WindowOf("A") == Rect{ 0, 24, 200, 304 }));
+	CHECK(desk.WindowOf("B") == desk.WindowOf("A"));
+	CHECK((desk.TabOf("A") == Rect{ 1, 25, 24, 12 }));
+	CHECK((desk.TabOf("B") == Rect{ 25, 25, 24, 12 }));
+	CHECK(desk.context.GetDrawData().lists.size() == 2);    // 가려진 탭은 그리지 않는다. 배경에는 그린 것이 없다
+	CHECK(desk.FrontAt(100, 45) == "A");
+	CHECK(desk.FrontAt(300, 45) == "C");
+}
+
+TEST(Dock, PressingTabBringsItToFront)
+{
+	DockDesk desk;
+	desk.context.SetDockLayout(DockNode::Tabs({ "A", "B", "C" }));
+	desk.Settle();
+	for (const char* title : { "C", "A", "B" })
+	{
+		desk.PressTab(title);                // 떼기 전에 바뀐다
+		CHECK(desk.context.GetActiveWindow() == desk.Id(title));
+		CHECK(desk.context.GetDockLayout().selected == desk.Id(title));
+		desk.Release();
+		CHECK(desk.FrontAt(100, 45) == title);
+	}
+	desk.context.RaiseWindow(desk.Id("C"));    // 앱이 고를 수도 있다
+	desk.Frame();
+	CHECK(desk.FrontAt(100, 45) == "C");
+}
+
+TEST(Dock, SelectedTabComesFromLayout)
+{
+	DockDesk desk;
+	DockNode layout = DockNode::Tabs({ "A", "B", "C" });
+	layout.selected = desk.Id("B");
+	desk.context.SetDockLayout(layout);
+	desk.Settle();                           // 모두 처음 열리는 창이지만 마지막 것이 앞에 나오지 않는다
+	CHECK(desk.context.GetActiveWindow() == desk.Id("B"));
+	CHECK(desk.FrontAt(100, 45) == "B");
+
+	desk.PressTab("C");
+	desk.Release();
+	DockDesk restored;
+	restored.context.SetDockLayout(desk.context.GetDockLayout());
+	restored.Settle();
+	CHECK(restored.FrontAt(100, 45) == "C");
+}
+
+TEST(Dock, TabLayoutIsCleanedUp)
+{
+	DockDesk desk;
+	DockNode tabs = DockNode::Tabs({ "A", "B", "A" });
+	tabs.windows.push_back(InvalidWidgetId);
+	tabs.selected = desk.Id("Z");
+	desk.context.SetDockLayout(DockNode::Row({ tabs, DockNode::Tabs({}), DockNode::Tabs({ "B", "C" }) }));
+	desk.Settle();
+	const DockNode layout = desk.context.GetDockLayout();
+	REQUIRE(layout.children.size() == 2);
+	CHECK((layout.children[0].windows == std::vector{ desk.Id("A"), desk.Id("B") }));
+	CHECK(layout.children[0].selected == desk.Id("A"));
+	CHECK(layout.children[1].windows == std::vector{ desk.Id("C") });
+	CHECK(layout.children[1].selected == desk.Id("C"));
+}
+
+TEST(Dock, DroppingOnCenterAddsTab)
+{
+	DockDesk desk;
+	desk.context.SetDockLayout(DockNode::Row({ DockNode::Window("A"), DockNode::Window("B") }));
+	desk.Settle();
+	desk.Drag({ 150, 66 }, { 100, 176 });
+	desk.Release();
+	CHECK((desk.WindowOf("C") == Rect{ 0, 24, 200, 304 }) && desk.WindowOf("A") == desk.WindowOf("C"));
+	CHECK((desk.WindowOf("B") == Rect{ 204, 24, 200, 304 }));
+	CHECK((desk.context.GetDockLayout().children[0].windows == std::vector{ desk.Id("A"), desk.Id("C") }));
+	desk.Frame();
+	CHECK(desk.FrontAt(100, 45) == "C");     // 방금 붙인 것이 앞에 있다
+}
+
+TEST(Dock, DraggingTabOutUndocksOnlyThatWindow)
+{
+	DockDesk desk;
+	desk.context.SetDockLayout(DockNode::Tabs({ "A", "B", "C" }));
+	desk.Settle();
+	desk.PressTab("B");                      // 가운데인 (37, 31)을 누른다
+	desk.context.AddMousePosition({ 37, 47 });
+	desk.Frame();
+	CHECK(desk.WindowOf("B").w == 404.0f);   // 탭 줄에서 12픽셀까지는 떨어지지 않는다
+	desk.context.AddMousePosition({ 137, 100 });
+	desk.Frame();
+	// 탭의 왼쪽 끝에서 12픽셀을 잡았으므로 제목 줄에서도 그만큼 떨어진 곳을 잡고 있다
+	CHECK((desk.WindowOf("B") == Rect{ 125, 94, 120, 80 }));
+	CHECK((desk.context.GetDockLayout().windows == std::vector{ desk.Id("A"), desk.Id("C") }));
+	CHECK(desk.context.GetDockLayout().selected == desk.Id("C"));
+	desk.context.AddMousePosition({ 237, 150 });
+	desk.Frame();
+	CHECK((desk.WindowOf("B") == Rect{ 225, 144, 120, 80 }));    // 계속 끌려 온다
+	desk.context.AddKey(Key::Escape);
+	desk.Frame();
+	CHECK((desk.context.GetDockLayout().windows == std::vector{ desk.Id("A"), desk.Id("B"), desk.Id("C") }));
+	desk.Release();
+	desk.Frame();
+	CHECK(desk.FrontAt(100, 45) == "B");
+}
+
+TEST(Dock, DraggingTabSidewaysReorders)
+{
+	DockDesk desk;
+	desk.context.SetDockLayout(DockNode::Tabs({ "A", "B", "C" }));
+	desk.Settle();
+	const auto order = [&desk]
+	{
+		std::string result;
+		for (const WidgetId window : desk.context.GetDockLayout().windows)
+			for (const DockDesk::Item& item : desk.items)
+				result += window == desk.Id(item.title) ? item.title : "";
+		return result;
+	};
+	const auto moveTo = [&desk](float _x)
+	{
+		desk.context.AddMousePosition({ _x, 31 });
+		desk.Frame();
+	};
+	desk.PressTab("A");
+	moveTo(24);
+	CHECK(order() == "ABC");
+	moveTo(26);
+	CHECK(order() == "BAC" && desk.TabOf("A").x == 25.0f);    // 그 프레임에 바로 그려진다
+	moveTo(300);                             // 오른쪽의 빈 곳까지 가도 끝에 머문다
+	CHECK(order() == "BCA");
+	moveTo(2);                               // 한 번에 여러 칸을 건너뛴다
+	CHECK(order() == "ABC");
+	moveTo(60);
+	CHECK(order() == "BCA");
+	desk.context.AddKey(Key::Escape);
+	desk.Frame();
+	CHECK(order() == "ABC");
+	desk.Release();
+
+	desk.PressTab("A");                      // 순서를 바꾼 뒤에 떼어 냈어도 처음으로 돌아간다
+	moveTo(60);
+	desk.context.AddMousePosition({ 200, 200 });
+	desk.Frame();
+	CHECK(order() == "BC");
+	desk.context.AddKey(Key::Escape);
+	desk.Frame();
+	CHECK(order() == "ABC");
+	desk.Release();
+	desk.Settle();
+
+	desk.PressTab("C");
+	moveTo(30);
+	desk.Release();
+	desk.Settle();
+	CHECK(order() == "ACB");
+	CHECK(desk.FrontAt(100, 45) == "C");
+}
+
+TEST(Dock, ReorderingTabsOfDifferentWidthsIsStable)
+{
+	DockDesk desk;
+	desk.items = { { "AAAAAAAA" }, { "B" } };
+	REQUIRE(desk.context.AddFont(Reverie::Test::BuildTestFont(), Reverie::Test::TestFontSize) != nullptr);
+	desk.context.SetDockLayout(DockNode::Tabs({ "AAAAAAAA", "B" }));
+	desk.Settle();
+	const WidgetId wide = desk.Id("AAAAAAAA");
+	const Rect a = desk.TabOf("AAAAAAAA");
+	const Rect b = desk.TabOf("B");
+	CHECK(a.w > b.w * 2.0f);
+	desk.Press(a.x + 10, a.y + 6);
+	for (float x = a.x + 10; x < a.Right(); x += 3.0f)    // 자기 자리 안에서는 바뀌지 않는다
+	{
+		desk.context.AddMousePosition({ x, a.y + 6 });
+		desk.Frame();
+		CHECK(desk.context.GetDockLayout().windows.front() == wide);
+	}
+	for (int i = 0; i < 4; ++i)
+	{
+		desk.context.AddMousePosition({ b.x + 2.0f + static_cast<float>(i % 2), a.y + 6 });
+		desk.Frame();
+		CHECK(desk.context.GetDockLayout().windows.back() == wide);
+	}
+	desk.Release();
+	desk.Settle();
+
+	// [B | 긴 탭]에서 긴 탭을 자기 자리 안에서 끌거나, 좁은 탭을 긴 탭 위로 끌 때도 왔다 갔다 하지 않는다
+	const auto check = [&desk](std::string_view _title, float _x, WidgetId _first)
+	{
+		desk.PressTab(_title);
+		for (int i = 0; i < 4; ++i)
+		{
+			desk.context.AddMousePosition({ _x + static_cast<float>(i % 2), 40 });
+			desk.Frame();
+			CHECK(desk.context.GetDockLayout().windows.front() == _first);
+		}
+		desk.Release();
+		desk.Settle();
+	};
+	const WidgetId narrow = desk.Id("B");
+	check("AAAAAAAA", 45, narrow);
+	check("B", 50, narrow);                  // 긴 탭은 33에서 137까지다
+	check("B", 130, wide);
+	check("B", 90, wide);                    // [긴 탭 | B]
+	check("B", 10, narrow);
+}
+
+TEST(Dock, TabsShrinkToFitCell)
+{
+	DockDesk desk;
+	REQUIRE(desk.context.AddFont(Reverie::Test::BuildTestFont(), Reverie::Test::TestFontSize) != nullptr);
+	desk.items = { { "AAAAAAAAAA##1" }, { "AAAAAAAAAA##2" }, { "AAAAAAAAAA##3" } };
+	desk.display = { 204, 328 };
+	desk.context.SetDockLayout(DockNode::Tabs({ "AAAAAAAAAA##1", "AAAAAAAAAA##2", "AAAAAAAAAA##3" }));
+	desk.Settle();
+	const Rect last = desk.TabOf("AAAAAAAAAA##3");
+	CHECK(last.w > 50.0f && last.Right() <= 203.0f);
+}
+
+TEST(Dock, ClosingFrontTabShowsNeighbor)
+{
+	DockDesk desk;
+	desk.context.SetDockLayout(DockNode::Tabs({ "A", "B", "C" }));
+	desk.Settle();
+	desk.PressTab("B");
+	desk.Release();
+	desk.items[1].open = false;
+	desk.Settle();
+	CHECK((desk.TabOf("C") == Rect{ 25, 25, 24, 12 }));    // 닫힌 창의 탭은 없다
+	CHECK(desk.TabOf("B").IsEmpty());
+	CHECK(desk.context.GetDockLayout().windows.size() == 3);
+	desk.items[2].open = false;
+	desk.Settle();
+	CHECK(desk.TabOf("A").w == 402.0f);      // 하나만 남으면 보통의 제목 줄이다
+	CHECK(desk.FrontAt(100, 45) == "A");
+	desk.items[2].open = true;
+	desk.Settle();
+	CHECK(desk.FrontAt(100, 45) == "C");     // 다시 연 창이 앞에 나온다
+	CHECK(desk.context.GetActiveWindow() == desk.Id("C"));
+}
+
+TEST(Dock, NearestTabReplacesClosedOne)
+{
+	DockDesk desk;
+	DockNode layout = DockNode::Tabs({ "A", "B", "C" });
+	layout.selected = desk.Id("B");
+	desk.items[1].open = false;
+	desk.context.SetDockLayout(layout);
+	desk.Settle();
+	CHECK(desk.context.GetDrawData().lists.size() == 1);
+	CHECK(desk.context.GetDockLayout().selected == desk.Id("B"));
+	desk.items[2].open = false;              // 오른쪽이 없으면 왼쪽
+	desk.Settle();
+	CHECK(desk.FrontAt(100, 45) == "A");
+
+	DockDesk right;
+	right.items[1].open = false;
+	right.context.SetDockLayout(layout);
+	right.Settle();
+	CHECK(right.FrontAt(100, 45) == "C");
+}
+
+TEST(Dock, HiddenTabIgnoresKeyboard)
+{
+	DockDesk desk;
+	std::string text;
+	desk.items = { { "B" } };
+	const auto draw = desk.draw;
+	desk.draw = [&]
+	{
+		draw();
+		const WindowScope window(desk.context, "A", { .padding = {} });
+		InputText(desk.context, "##Name", text);
+	};
+	desk.context.SetDockLayout(DockNode::Tabs({ "A", "B" }));
+	desk.Settle();
+	desk.Click(100, 45);
+	CHECK(desk.context.WantsTextInput());
+	desk.context.RaiseWindow(desk.Id("B"));
+	desk.Frame();
+	desk.context.AddCharacter(U'x');
+	desk.Frame();
+	CHECK(!desk.context.WantsTextInput() && text.empty());
+}
+
+TEST(Dock, SkippedContentKeepsScroll)
+{
+	DockDesk desk;
+	const auto draw = desk.draw;
+	desk.items = { { "B" } };
+	int drawn = 0;
+	desk.draw = [&]
+	{
+		draw();
+		if (const WindowScope window(desk.context, "A"); window)
+		{
+			++drawn;
+			const BoxScope tall(desk.context, { .height = Size::Fixed(1000) });
+		}
+	};
+	desk.context.SetDockLayout(DockNode::Tabs({ "A", "B" }));
+	desk.Settle();
+	desk.Move(100, 200);
+	desk.context.AddMouseWheel(-2.0f);
+	desk.Frame();
+	const WidgetId body = HashId("##Body", desk.Id("A"));
+	const float scroll = desk.context.GetScroll(body);
+	CHECK(scroll > 0.0f);
+	desk.context.RaiseWindow(desk.Id("B"));
+	desk.Settle();
+	const int before = drawn;
+	desk.Settle();
+	CHECK(drawn == before);
+	desk.context.RaiseWindow(desk.Id("A"));
+	desk.Settle();
+	CHECK(drawn > before && desk.context.GetScroll(body) == scroll);
+}
+
+TEST(Dock, SwitchingTabsKeepsCellSize)
+{
+	for (const std::size_t wide : { 0u, 1u })
+	{
+		DockDesk desk;
+		desk.items[wide].minSize = { 300, 40 };    // 가려진 탭의 최소 크기도 지킨다
+		desk.context.SetDockLayout(DockNode::Row({ DockNode::Tabs({ "A", "B" }), DockNode::Window("C") }));
+		desk.Settle();
+		CHECK(desk.WindowOf("A").w == 300.0f);
+		const Rect body = desk.Shown(HashId("##Body", desk.Id("B")));
+		desk.PressTab("B");
+		desk.Release();
+		desk.Settle();
+		CHECK(desk.WindowOf("B").w == 300.0f && desk.WindowOf("C").w == 100.0f);
+		CHECK(desk.Shown(HashId("##Body", desk.Id("B"))) == body);    // 가려져 있을 때도 내용의 자리는 같았다
+	}
+}
+
+TEST(Dock, SplittingTabbedCellKeepsTabsTogether)
+{
+	DockDesk desk;
+	desk.context.SetDockLayout(DockNode::Tabs({ "A", "B" }));
+	desk.Settle();
+	desk.Drag({ 150, 66 }, { 238, 176 });    // 칸의 오른쪽 표시
+	desk.Release();
+	CHECK((desk.WindowOf("A") == Rect{ 0, 24, 200, 304 }) && desk.WindowOf("B") == desk.WindowOf("A"));
+	CHECK((desk.WindowOf("C") == Rect{ 204, 24, 200, 304 }));
 }

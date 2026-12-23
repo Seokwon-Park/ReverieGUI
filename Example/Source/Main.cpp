@@ -477,13 +477,13 @@ namespace
 		}
 	}
 
-	// 처음의 창 배치. 여기에 없는 스타일 창은 떠 있다.
+	// 처음의 창 배치. 스타일 창은 닫혀 있다가 열면 장면 창과 탭으로 겹친다.
 	Reverie::DockNode GetDefaultLayout()
 	{
 		using Reverie::DockNode;
 		return DockNode::Column(
 		{
-			DockNode::Row({ DockNode::Window("램프"), DockNode::Window("장면") }, 3),
+			DockNode::Row({ DockNode::Window("램프"), DockNode::Tabs({ "장면", "스타일" }) }, 3),
 			DockNode::Window("###Log", 1),
 		});
 	}

@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "ReverieGUI/Dock.h"
@@ -15,6 +16,7 @@ namespace Reverie
 		Top,
 		Right,
 		Bottom,
+		Center,    // 탭으로 겹친다
 	};
 
 	// 도킹 배치의 계산. 창이나 입력은 모르고 사각형만 다룬다.
@@ -31,7 +33,7 @@ namespace Reverie
 
 		struct Cell
 		{
-			WidgetId window = InvalidWidgetId;
+			WidgetId window = InvalidWidgetId;    // 맨 앞의 탭
 			Rect     rect;
 		};
 
@@ -41,17 +43,24 @@ namespace Reverie
 		void Set(const DockNode& _layout);    // 빈 칸과 겹친 창을 버리고 방향이 같은 칸을 합친다
 		[[nodiscard]] DockNode Get() const;
 
+		void Select(WidgetId _window);                       // 맨 앞의 탭으로 정한다. 다음 Arrange부터 보인다
+		void MoveTab(WidgetId _window, WidgetId _to);        // 같은 칸에 있는 _to의 자리로 옮긴다
+
 		// 아래 둘을 부르면 다음 Arrange까지 모든 창의 자리가 없다
 		void Remove(WidgetId _window);
-		void Insert(WidgetId _window, WidgetId _target, DockSide _side);    // _target의 반을 쓴다. InvalidWidgetId면 전체의 4분의 1을 쓴다
+		void Insert(WidgetId _window, WidgetId _target, DockSide _side);    // _target의 칸을 반으로 나눈다. InvalidWidgetId면 전체의 4분의 1을 쓴다
 
 		void ClearRects();
 		void Arrange(const Rect& _rect, float _gap, const MeasureWindow& _measure);
 
 		[[nodiscard]] bool                Contains(WidgetId _window) const { return FindNode(root, _window) != nullptr; }
-		[[nodiscard]] std::optional<Rect> FindRect(WidgetId _window) const;    // 마지막 Arrange에서 자리를 받지 못했으면 nullopt
+		[[nodiscard]] bool                IsSelected(WidgetId _window) const;
 
-		// 마지막 Arrange의 결과
+		// 마지막 Arrange의 결과. 자리를 받지 못했으면 값이 없거나 비어 있다
+		[[nodiscard]] std::optional<Rect>       FindRect(WidgetId _window) const;        // 뒤에 가려진 탭도 앞의 탭과 같은 자리다
+		[[nodiscard]] WidgetId                  GetFrontTab(WidgetId _window) const;     // _window가 있는 칸에서 보이는 탭
+		[[nodiscard]] std::span<const WidgetId> GetTabs(WidgetId _window) const;         // _window가 있는 칸의 열려 있는 창들
+
 		[[nodiscard]] const Rect&         GetSpace() const { return space; }
 		[[nodiscard]] bool                IsEmpty() const { return !root.visible; }    // 보이는 창이 없다
 		[[nodiscard]] std::optional<Cell> FindCell(Vec2 _point) const;
@@ -64,12 +73,15 @@ namespace Reverie
 	private:
 		struct Node
 		{
-			WidgetId          window = InvalidWidgetId;
-			Direction         direction = Direction::Row;
-			float             weight = 1.0f;
-			std::vector<Node> children;
+			std::vector<WidgetId> windows;                       // 있으면 창이 든 칸이다
+			WidgetId              selected = InvalidWidgetId;    // 닫혀 있어도 남아 있어서, 다시 열면 앞에 나온다
+			Direction             direction = Direction::Row;
+			float                 weight = 1.0f;
+			std::vector<Node>     children;
 
 			// Arrange의 결과
+			std::vector<WidgetId> tabs;    // 열려 있는 창
+			WidgetId              front = InvalidWidgetId;
 			bool visible = false;
 			Vec2 minSize;
 			Rect rect;

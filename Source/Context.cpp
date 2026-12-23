@@ -413,6 +413,8 @@ namespace Reverie
 	bool Context::FocusBehavior(WidgetId _id)
 	{
 		RV_ASSERT(inFrame && _id != InvalidWidgetId);
+		if (currentWindow != InvalidWidgetId && windows.at(currentWindow).behindTab)
+			return false;    // 보이지 않는 칸에 글자가 들어가면 안 된다
 		focusOrder.push_back({ _id, currentWindow });
 		if (focusId != _id)
 			return false;
@@ -474,6 +476,7 @@ namespace Reverie
 			return;
 		RV_ASSERT(layout->GetDepth() == 1 && "CloseBox를 부르지 않은 OpenBox가 있다");
 
+		const bool hidden = currentWindow != InvalidWidgetId && windows.at(currentWindow).hidden;
 		layout->Compute();
 		layout->Draw(*currentDrawList);
 		for (const LayoutTree::Node& node : layout->GetNodes())
@@ -481,8 +484,9 @@ namespace Reverie
 			if (node.scrolls)
 			{
 				ScrollState& state = scrolls[node.id];
-				contentMoved |= state.shown != node.scroll;
-				state = { node.scroll, node.scroll };
+				contentMoved |= state.shown != node.scroll && !hidden;
+				// 가려진 창은 앱이 내용을 건너뛰어 비어 있을 수 있다. 그 때문에 줄어들지는 않게 한다.
+				state = { hidden ? std::max(state.offset, node.scroll) : node.scroll, node.scroll };
 			}
 			if (node.id == InvalidWidgetId)
 				continue;
@@ -565,6 +569,7 @@ namespace Reverie
 		if (std::ranges::find(windowOrder, _id) == windowOrder.end())
 			return;    // 아직 한 번도 열지 않았다. 열면 맨 앞에 나타난다
 		OrderWindow(_id);
+		dock->Select(_id);
 		activeWindow = _id;
 	}
 
@@ -704,7 +709,14 @@ namespace Reverie
 			OrderWindow(_id);
 		}
 		if (window.lastFrame + 1 < frameCount || window.lastFrame == 0)
-			RaiseWindow(_id);
+		{
+			// 이미 보이던 칸에 새로 열린 것이면 앞에 나온다. 칸이 통째로 새로 나타날 때는 배치가 고른 탭을 따른다.
+			OrderWindow(_id);
+			if (window.docked && !dock->GetTabs(_id).empty())
+				dock->Select(_id);
+			if (!window.docked || dock->IsSelected(_id))
+				activeWindow = _id;
+		}
 		return BeginLayer(_id);
 	}
 
