@@ -52,6 +52,7 @@ namespace Reverie
 		float scrollbarWidth = 10.0f;
 
 		float tooltipDelay = 0.5f;       // 마우스를 올리고 툴팁이 뜰 때까지의 초
+		float submenuDelay = 0.2f;       // 마우스를 올리고 하위 메뉴가 열리거나 닫힐 때까지의 초
 
 		[[nodiscard]] constexpr bool operator==(const Theme&) const = default;
 

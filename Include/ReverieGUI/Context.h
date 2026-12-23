@@ -25,6 +25,7 @@ namespace Reverie
 {
 	class LayoutTree;
 	class TextEditor;
+	struct MenuItemDesc;
 
 	// 운영체제의 클립보드. 글자는 UTF-8이다.
 	struct ClipboardAccess
@@ -178,6 +179,7 @@ namespace Reverie
 		// 팝업 안에서 열면 그 팝업의 자식이 되어 함께 떠 있고, 밖에서 열면 떠 있던 것을 모두 닫는다.
 		// 바깥을 누르거나, Esc를 누르거나, 앱의 창이 포커스를 잃거나, PopupScope를 부르지 않은 프레임이 있으면 저절로 닫힌다.
 		// 닫으려고 바깥을 왼쪽 버튼으로 누른 것은 뒤의 위젯에 전해지지 않는다.
+		// 메뉴 바와 하위 메뉴는 여닫는 규칙이 조금 다르다. MenuScope가 대신 연다.
 		void OpenPopup(WidgetId _id);
 		void OpenPopup(WidgetId _id, const Rect& _anchor);
 		void ClosePopup(WidgetId _id);    // 자식도 함께 닫는다
@@ -226,6 +228,9 @@ namespace Reverie
 		friend class WindowScope;    // 창을 옮기고 크기를 바꾼다
 		friend class PopupScope;
 		friend class TreeScope;      // 들여쓰기의 깊이를 센다
+		friend class MenuBarScope;
+		friend class MenuScope;
+		friend bool MenuItem(Context& _context, std::string_view _label, const MenuItemDesc& _desc);
 		friend void Tooltip(Context& _context, std::string_view _text);
 
 		static constexpr WidgetId TooltipId = HashId("##ReverieTooltip", InvalidWidgetId);
@@ -252,6 +257,8 @@ namespace Reverie
 			WidgetId      id = InvalidWidgetId;
 			Rect          anchor;
 			std::uint64_t openedFrame = 0;
+			WidgetId      menuBar = InvalidWidgetId;    // 메뉴 바의 제목이 열었으면 그 메뉴 바
+			bool          submenu = false;              // anchor의 옆에 뜨고, 부모를 눌러도 닫히지 않는다
 		};
 
 		struct DragState
@@ -294,9 +301,11 @@ namespace Reverie
 		void         EndFloating();
 
 		[[nodiscard]] MouseTarget FindMouseTarget(std::uint64_t _frame) const;    // 그 프레임에 있던 것 중에서 찾는다
+		[[nodiscard]] WidgetId    FindWindowUnderMouse(std::uint64_t _frame) const;    // 팝업은 없는 것으로 친다
 		[[nodiscard]] bool        IsMouseOnCurrentWindow() const { return input.mouseInside && !mouseTarget.blocked && mouseTarget.window == currentWindow; }
 		void UpdateMouseTarget();
 		void CloseMissingPopups();
+		void CloseSubmenu();    // 지금 팝업에서 연 하위 메뉴
 
 		void ProcessInputQueue();
 		void UpdateClickCount();
@@ -363,6 +372,7 @@ namespace Reverie
 		std::vector<WidgetId>                     windowOrder;                         // 뒤에서 앞으로
 		std::vector<PopupState>                   popups;                              // 떠 있는 것. 부모에서 자식으로
 		WidgetId                                  currentWindow = InvalidWidgetId;     // 지금 창이나 팝업 안이면 그 ID
+		WidgetId                                  currentMenuBar = InvalidWidgetId;    // 지금 MenuBarScope 안이면 그 ID
 		MouseTarget                               mouseTarget;
 		WidgetId                                  activeWindow = InvalidWidgetId;
 		Rect                                      windowGrab;                          // 끌기 시작할 때의 위치

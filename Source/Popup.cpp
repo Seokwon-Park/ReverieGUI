@@ -25,6 +25,61 @@ namespace Reverie
 				std::max(0.0f, std::min(y, _displaySize.y - _size.y)),
 			};
 		}
+
+		// 오른쪽, 왼쪽 순서로 들어가는 곳을 찾는다. _overlap만큼 겹쳐서 테두리가 두 겹으로 보이지 않게 한다.
+		// _rise만큼 올려서 첫 줄이 연 줄과 나란하게 한다.
+		Vec2 PlaceBeside(const Rect& _anchor, Vec2 _size, Vec2 _displaySize, float _overlap, float _rise)
+		{
+			const float right = _anchor.Right() - _overlap;
+			const float left = _anchor.x + _overlap - _size.x;
+			const float x = right + _size.x <= _displaySize.x || left < 0.0f ? right : left;
+			return
+			{
+				std::max(0.0f, std::min(x, _displaySize.x - _size.x)),
+				std::max(0.0f, std::min(_anchor.y - _rise, _displaySize.y - _size.y)),
+			};
+		}
+
+		// 메뉴의 한 줄. 오른쪽 끝에는 단축키나 하위 메뉴의 화살표가 온다.
+		void AddMenuRow(Context& _context, WidgetId _id, std::string_view _label, const MenuItemDesc& _desc, bool _highlighted, bool _arrow)
+		{
+			constexpr float CheckSize = 9.0f;
+
+			const Theme& theme = _context.GetTheme();
+			const BoxScope row(_context,
+			{
+				.width = Size::Grow(),
+				.height = Size::Fixed(GetRowHeight(_context)),
+				.padding = GetRowPadding(theme),
+				.gap = theme.gap,
+				.alignY = Align::Center,
+				.style = { .background = _highlighted ? theme.rowHovered : Transparent, .rounding = theme.rowRounding },
+			}, _id);
+			{
+				// 체크가 없어도 자리를 비워 두어야 글자가 세로로 맞는다
+				const BoxScope check(_context,
+				{
+					.width = Size::Fixed(CheckSize),
+					.height = Size::Fixed(CheckSize),
+				});
+				if (_desc.checked)
+					_context.SetBoxDrawing([color = theme.text](DrawList& _draw, const Rect& _rect) { DrawCheck(_draw, _rect, color); });
+			}
+			Text(_context, GetVisiblePart(_label), _desc.enabled ? theme.text : theme.textDim);
+			if (_desc.shortcut.empty() && !_arrow)
+				return;
+
+			{
+				const BoxScope space(_context, { .width = Size::Grow(1.0f, theme.gap * 2.0f) });
+			}
+			if (!_desc.shortcut.empty())
+				Text(_context, _desc.shortcut, theme.textDim);
+			if (_arrow)
+			{
+				const BoxScope arrow(_context, { .width = Size::Fixed(4.0f), .height = Size::Grow() });
+				_context.SetBoxDrawing([color = _desc.enabled ? theme.text : theme.textDim](DrawList& _draw, const Rect& _rect) { DrawArrow(_draw, _rect, Direction::Row, color); });
+			}
+		}
 	}
 
 	// ---------------------------------------------------------------- 팝업
@@ -39,18 +94,24 @@ namespace Reverie
 			return;
 
 		// 위나 아래 중 넓은 쪽에 들어가야 연 위젯을 가리지 않는다. 마우스 위치에 연 것은 가릴 것이 없다.
+		// 하위 메뉴는 옆에 뜨므로 화면 높이를 다 써도 된다.
 		const Rect anchor = popup->anchor;
+		const bool submenu = popup->submenu;
 		const Vec2 display = context.GetDisplaySize();
-		const float space = anchor.IsEmpty() ? display.y : std::max(anchor.y, display.y - anchor.Bottom()) - AnchorGap;
-		const float maxHeight = std::max(0.0f, std::min(_desc.maxHeight, space) - context.GetTheme().borderThickness * 2.0f);
+		const float border = context.GetTheme().borderThickness;
+		const float space = submenu || anchor.IsEmpty() ? display.y : std::max(anchor.y, display.y - anchor.Bottom()) - AnchorGap;
+		const float maxHeight = std::max(0.0f, std::min(_desc.maxHeight, space) - border * 2.0f);
 
 		context.BeginFloating(id,
 		{
 			.width = Size::Fit(std::min(_desc.minWidth, display.x), display.x),
 			.direction = Direction::Column,
-			.padding = Padding::All(context.GetTheme().borderThickness),
+			.padding = Padding::All(border),
 			.style = GetPopupStyle(context.GetTheme()),
-		}, [anchor, display](Vec2 _size) { return PlaceNextTo(anchor, _size, display); });
+		}, [=, rise = border + _desc.padding.top](Vec2 _size)
+		{
+			return submenu ? PlaceBeside(anchor, _size, display, border, rise) : PlaceNextTo(anchor, _size, display);
+		});
 		body.emplace(context, "##Body", ScrollDesc{ .height = Size::Fit(0.0f, maxHeight), .padding = _desc.padding, .gap = _desc.gap, .style = { .rounding = context.GetTheme().rounding } });
 	}
 
@@ -85,41 +146,14 @@ namespace Reverie
 
 	bool MenuItem(Context& _context, std::string_view _label, const MenuItemDesc& _desc)
 	{
-		constexpr float CheckSize = 9.0f;
-
-		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
 		const ButtonState state = _desc.enabled ? _context.ButtonBehavior(id) : ButtonState{};
+		if (state.hovered && _context.hoveredTime >= _context.GetTheme().submenuDelay)
+			_context.CloseSubmenu();
 		if (state.clicked)
 			_context.CloseAllPopups();
 
-		const BoxScope row(_context,
-		{
-			.width = Size::Grow(),
-			.height = Size::Fixed(GetRowHeight(_context)),
-			.padding = GetRowPadding(theme),
-			.gap = theme.gap,
-			.alignY = Align::Center,
-			.style = { .background = state.hovered || state.held ? theme.rowHovered : Transparent, .rounding = theme.rowRounding },
-		}, id);
-		{
-			// 체크가 없어도 자리를 비워 두어야 글자가 세로로 맞는다
-			const BoxScope check(_context,
-			{
-				.width = Size::Fixed(CheckSize),
-				.height = Size::Fixed(CheckSize),
-			});
-			if (_desc.checked)
-				_context.SetBoxDrawing([color = theme.text](DrawList& _draw, const Rect& _rect) { DrawCheck(_draw, _rect, color); });
-		}
-		Text(_context, GetVisiblePart(_label), _desc.enabled ? theme.text : theme.textDim);
-		if (!_desc.shortcut.empty())
-		{
-			{
-				const BoxScope space(_context, { .width = Size::Grow(1.0f, theme.gap * 2.0f) });
-			}
-			Text(_context, _desc.shortcut, theme.textDim);
-		}
+		AddMenuRow(_context, id, _label, _desc, state.hovered || state.held, false);
 		return state.clicked;
 	}
 
@@ -127,6 +161,97 @@ namespace Reverie
 	{
 		const BoxScope space(_context, { .width = Size::Grow(), .padding = Padding::Symmetric(0.0f, 4.0f) });
 		const BoxScope line(_context, { .width = Size::Grow(), .height = Size::Fixed(1.0f), .style = { .background = _context.GetTheme().border } });
+	}
+
+	// ---------------------------------------------------------------- 메뉴 바와 하위 메뉴
+
+	MenuBarScope::MenuBarScope(Context& _context, std::string_view _name)
+		: context(_context)
+	{
+		RV_ASSERT(context.currentMenuBar == InvalidWidgetId && "MenuBarScope는 겹쳐 쓸 수 없다");
+		const Theme& theme = context.GetTheme();
+		const WidgetId id = context.GetId(_name);
+		context.currentMenuBar = id;
+		context.OpenBox({ .width = Size::Grow(), .alignY = Align::Center, .style = { .background = theme.titleBar } }, id);
+		context.PushId(_name);
+	}
+
+	MenuBarScope::~MenuBarScope()
+	{
+		context.PopId();
+		context.CloseBox();
+		context.currentMenuBar = InvalidWidgetId;
+	}
+
+	MenuScope::MenuScope(Context& _context, std::string_view _label, const MenuDesc& _desc)
+		: context(_context)
+		, id(_context.GetId(_label))
+		, popupId(HashId("##Popup", id))
+	{
+		const bool inPopup = context.IsPopupOpen(context.currentWindow);
+		RV_ASSERT((inPopup || context.currentMenuBar != InvalidWidgetId) && "MenuScope는 MenuBarScope나 팝업 안에서 부른다");
+		if (inPopup)
+			AddRow(_label, _desc.enabled);
+		else
+			AddTitle(_label, _desc.enabled);
+
+		context.PushId(_label);
+		popup.emplace(context, "##Popup", PopupDesc{ .minWidth = _desc.minWidth });
+	}
+
+	MenuScope::~MenuScope()
+	{
+		popup.reset();
+		context.PopId();
+	}
+
+	void MenuScope::AddTitle(std::string_view _label, bool _enabled)
+	{
+		const InputState& input = context.GetInput();
+		const ButtonState state = _enabled ? context.ButtonBehavior(id) : ButtonState{};
+		const std::optional<LayoutRect> last = context.GetLayoutRect(id);
+
+		// 열려 있는 메뉴가 밖의 입력을 막으므로 ButtonBehavior는 다른 제목에 올라온 마우스를 모른다
+		const bool barOpen = !context.popups.empty() && context.popups.front().menuBar == context.currentMenuBar;
+		const bool mouseOver = _enabled && last && input.mouseInside && context.mouseTarget.blocked
+			&& context.FindWindowUnderMouse(context.frameCount - 1) == context.currentWindow && last->visible.Contains(input.mousePosition);
+		const bool pressed = context.GetActiveId() == id && input.IsPressed(MouseButton::Left);
+		if (last && (pressed || (barOpen && mouseOver)))
+			Open(last->rect, false);
+
+		const Theme& theme = context.GetTheme();
+		const bool highlighted = state.hovered || context.IsPopupOpen(popupId);
+		const BoxScope title(context,
+		{
+			.height = Size::Fixed(GetControlHeight(context)),
+			.padding = Padding::Symmetric(theme.paddingX + 2.0f, 0.0f),
+			.alignY = Align::Center,
+			.style = { .background = highlighted ? theme.rowHovered : Transparent },
+		}, id);
+		Text(context, GetVisiblePart(_label), _enabled ? theme.text : theme.textDim);
+	}
+
+	void MenuScope::AddRow(std::string_view _label, bool _enabled)
+	{
+		const ButtonState state = _enabled ? context.ButtonBehavior(id) : ButtonState{};
+		const bool pressed = context.GetActiveId() == id && context.GetInput().IsPressed(MouseButton::Left);
+		const bool rested = state.hovered && context.hoveredTime >= context.GetTheme().submenuDelay;
+		if (const std::optional<LayoutRect> last = context.GetLayoutRect(id); last && (pressed || rested))
+		{
+			// 줄이 아니라 부모 메뉴의 옆에 붙인다
+			const Rect& parent = context.windows.at(context.currentWindow).shown;
+			Open({ parent.x, last->rect.y, parent.w, last->rect.h }, true);
+		}
+		AddMenuRow(context, id, _label, { .enabled = _enabled }, state.hovered || state.held || context.IsPopupOpen(popupId), true);
+	}
+
+	void MenuScope::Open(const Rect& _anchor, bool _submenu)
+	{
+		if (context.IsPopupOpen(popupId))
+			return;
+		context.OpenPopup(popupId, _anchor);
+		context.popups.back().menuBar = _submenu ? InvalidWidgetId : context.currentMenuBar;
+		context.popups.back().submenu = _submenu;
 	}
 
 	// ---------------------------------------------------------------- 콤보 박스

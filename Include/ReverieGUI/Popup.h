@@ -63,6 +63,61 @@ namespace Reverie
 	// 가로줄
 	void Separator(Context& _context);
 
+	// 메뉴의 제목들이 놓이는 가로 띠. 폭을 다 쓴다. 제목 뒤에 Spacer나 Text를 두어도 된다.
+	//
+	//   {
+	//       const MenuBarScope bar(context);
+	//       if (const MenuScope file(context, "파일"); file)
+	//       {
+	//           if (MenuItem(context, "저장", { .shortcut = "Ctrl+S" })) { ... }
+	//           if (const MenuScope recent(context, "최근 파일"); recent) { ... }    // 하위 메뉴
+	//       }
+	//   }
+	//
+	// _name은 ID 범위이고, 그 자리에서 GetId(_name)으로 얻은 값으로 GetLayoutRect를 부르면 높이를 알 수 있다.
+	class MenuBarScope
+	{
+	public:
+		explicit MenuBarScope(Context& _context, std::string_view _name = "##MenuBar");
+		~MenuBarScope();
+		MenuBarScope(const MenuBarScope&) = delete;
+		MenuBarScope& operator=(const MenuBarScope&) = delete;
+
+	private:
+		Context& context;
+	};
+
+	struct MenuDesc
+	{
+		bool  enabled = true;
+		float minWidth = 120.0f;    // 펼친 메뉴의 폭
+	};
+
+	// 펼치는 메뉴. 열려 있을 때만 true다. MenuBarScope나 팝업의 안에서 부른다.
+	//   메뉴 바 안: 누르면 아래에 열린다. 하나가 열려 있으면 다른 제목은 마우스를 올리기만 해도 열린다.
+	//   팝업 안: 누르거나 마우스를 잠깐 올려 두면 옆에 열린다. 다른 줄에 그만큼 머물면 닫힌다.
+	// 라벨이 ID 범위도 되므로 메뉴가 다르면 같은 이름의 항목을 써도 된다.
+	class MenuScope
+	{
+	public:
+		MenuScope(Context& _context, std::string_view _label, const MenuDesc& _desc = {});
+		~MenuScope();
+		MenuScope(const MenuScope&) = delete;
+		MenuScope& operator=(const MenuScope&) = delete;
+
+		[[nodiscard]] explicit operator bool() const { return popup && *popup; }
+
+	private:
+		void AddTitle(std::string_view _label, bool _enabled);
+		void AddRow(std::string_view _label, bool _enabled);
+		void Open(const Rect& _anchor, bool _submenu);
+
+		Context&                  context;
+		WidgetId                  id;
+		WidgetId                  popupId;
+		std::optional<PopupScope> popup;
+	};
+
 	// ---------------------------------------------------------------- 콤보 박스
 
 	struct ComboDesc

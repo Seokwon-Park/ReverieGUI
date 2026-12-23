@@ -22,6 +22,7 @@ namespace Reverie::Test
 			sizes.sliderHandleHeight = 16.0f;
 			sizes.scrollbarWidth = 10.0f;
 			sizes.tooltipDelay = 0.5f;
+			sizes.submenuDelay = 0.2f;
 		}
 	};
 }

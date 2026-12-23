@@ -332,7 +332,7 @@ namespace
 		constexpr std::array<std::string_view, 2> TabNames = { "계층", "속성" };
 		const Theme& theme = _context.GetTheme();
 
-		const WindowScope window(_context, "장면", { .rect = { 510, 12, 420, 330 }, .minSize = { 240, 160 } });
+		const WindowScope window(_context, "장면", { .rect = { 510, 38, 420, 330 }, .minSize = { 240, 160 } });
 		Tabs(_context, "Views", _state.sceneTab, TabNames);
 		if (_state.sceneTab == 0)
 		{
@@ -401,7 +401,7 @@ namespace
 		{ THEME_MEMBER(rounding), 16 }, { THEME_MEMBER(rowRounding), 16 }, { THEME_MEMBER(borderThickness), 4 },
 		{ THEME_MEMBER(paddingX), 20 }, { THEME_MEMBER(paddingY), 20 }, { THEME_MEMBER(gap), 20 }, { THEME_MEMBER(labelWidth), 240 }, { THEME_MEMBER(indent), 40 },
 		{ THEME_MEMBER(sliderTrackHeight), 24 }, { THEME_MEMBER(sliderHandleWidth), 24 }, { THEME_MEMBER(sliderHandleHeight), 32 }, { THEME_MEMBER(scrollbarWidth), 24 },
-		{ THEME_MEMBER(tooltipDelay), 2, 2 },
+		{ THEME_MEMBER(tooltipDelay), 2, 2 }, { THEME_MEMBER(submenuDelay), 2, 2 },
 	};
 	#undef THEME_MEMBER
 
@@ -452,7 +452,7 @@ namespace
 		constexpr std::array<std::string_view, 2> TabNames = { "색", "크기" };
 		const Theme preset = _state.lightTheme ? Theme::Light() : Theme::Dark();
 
-		const WindowScope window(_context, "스타일", { .rect = { 240, 40, 460, 460 }, .minSize = { 340, 200 }, .open = &_state.showStyle });
+		const WindowScope window(_context, "스타일", { .rect = { 240, 60, 460, 460 }, .minSize = { 340, 200 }, .open = &_state.showStyle });
 		{
 			const BoxScope row(_context, { .width = Size::Grow(), .gap = _context.GetTheme().gap });
 			if (Button(_context, "처음 값으로", Size::Grow()))
@@ -477,6 +477,50 @@ namespace
 		}
 	}
 
+	// 화면 맨 위의 메뉴 바
+	void DrawMenuBar(Reverie::Context& _context, DemoState& _state)
+	{
+		using namespace Reverie;
+
+		const MenuBarScope bar(_context);
+		if (const MenuScope edit(_context, "편집"); edit)
+		{
+			if (const MenuScope add(_context, "추가"); add)
+			{
+				constexpr std::array<std::string_view, 4> Names = { "방", "책상", "컵", "나무" };
+				for (const std::string_view name : Names)
+					if (MenuItem(_context, name))
+						_state.scene.push_back({ std::string(name) });
+			}
+			if (MenuItem(_context, "맨 바깥으로", { .enabled = _state.scene[static_cast<std::size_t>(_state.selected)].parent >= 0 }))
+				_state.scene[static_cast<std::size_t>(_state.selected)].parent = -1;
+			Separator(_context);
+			if (MenuItem(_context, "기록 비우기", { .enabled = !_state.log.empty() }))
+				_state.log.clear();
+		}
+		if (const MenuScope view(_context, "보기"); view)
+		{
+			if (const MenuScope windows(_context, "창"); windows)
+			{
+				if (MenuItem(_context, "기록", { .checked = _state.showLog }))
+					_state.showLog = !_state.showLog;
+				if (MenuItem(_context, "스타일", { .checked = _state.showStyle }))
+					_state.showStyle = !_state.showStyle;
+			}
+			if (const MenuScope themes(_context, "테마"); themes)
+			{
+				for (const bool light : { false, true })
+				{
+					if (MenuItem(_context, light ? "밝게" : "어둡게", { .checked = light == _state.lightTheme }))
+					{
+						_state.lightTheme = light;
+						_state.theme = light ? Theme::Light() : Theme::Dark();
+					}
+				}
+			}
+		}
+	}
+
 	void DrawDemo(Reverie::Context& _context, DemoState& _state)
 	{
 		using namespace Reverie;
@@ -492,19 +536,22 @@ namespace
 		const Theme& theme = _context.GetTheme();
 
 		// 창 밖에 그린 것은 모든 창의 아래에 깔린다
-		_context.BeginLayout("Background", _context.GetDisplayRect(), { .padding = Padding::All(16), .alignY = Align::End, .style = { .background = theme.background } });
-		Text(_context, "제목 줄을 끌면 움직이고 테두리를 끌면 크기가 바뀝니다", theme.textDim);
+		_context.BeginLayout("Background", _context.GetDisplayRect(), { .direction = Direction::Column, .style = { .background = theme.background } });
+		DrawMenuBar(_context, _state);
+		Spacer(_context);
+		{
+			const BoxScope hint(_context, { .padding = Padding::All(16) });
+			Text(_context, "제목 줄을 끌면 움직이고 테두리를 끌면 크기가 바뀝니다", theme.textDim);
+		}
 		_context.EndLayout();
 
 		{
-			const WindowScope window(_context, "램프", { .rect = { 16, 12, 480, 330 }, .minSize = { 340, 160 } });
+			const WindowScope window(_context, "램프", { .rect = { 16, 38, 480, 330 }, .minSize = { 340, 160 } });
 
 			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 12, .alignY = Align::Center });
 				if (Checkbox(_context, "밝은 테마", _state.lightTheme))
 					_state.theme = _state.lightTheme ? Theme::Light() : Theme::Dark();
-				Checkbox(_context, "기록", _state.showLog);
-				Checkbox(_context, "스타일", _state.showStyle);
 				Spacer(_context);
 				{
 					const BoxScope lamp(_context,
@@ -586,7 +633,7 @@ namespace
 
 		if (_state.showLog)
 		{
-			const WindowScope window(_context, "기록 (" + std::to_string(_state.log.size()) + ")###Log", { .rect = { 16, 356, 914, 150 }, .open = &_state.showLog });
+			const WindowScope window(_context, "기록 (" + std::to_string(_state.log.size()) + ")###Log", { .rect = { 16, 380, 914, 120 }, .open = &_state.showLog });
 			// 목록을 우클릭하면 메뉴가 열린다
 			if (_context.IsRightClicked(_context.GetId("List")))
 				_context.OpenPopup(_context.GetId("Menu"));

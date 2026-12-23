@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <utility>
 #include <variant>
 
@@ -412,7 +413,8 @@ namespace Reverie
 
 		// 편집하는 중에 연 메뉴를 누르거나 닫아도 편집하던 칸은 그대로 남는다
 		const bool onPopup = std::ranges::find(popups, mouseTarget.window, &PopupState::id) != popups.end();
-		const bool keepsFocus = mouseTarget.blocked || (onPopup && current != focusOrder.end() && current->window != mouseTarget.window);
+		const bool openedMenu = !popups.empty() && popups.front().menuBar != InvalidWidgetId && popups.front().openedFrame == frameCount;
+		const bool keepsFocus = mouseTarget.blocked || openedMenu || (onPopup && current != focusOrder.end() && current->window != mouseTarget.window);
 		if (input.IsPressed(MouseButton::Left) && activeId != focusId && !keepsFocus)
 			SetFocus(InvalidWidgetId);
 
@@ -566,14 +568,18 @@ namespace Reverie
 		}
 		if (!popups.empty())
 			return { .blocked = true };
+		return { .window = FindWindowUnderMouse(_frame) };
+	}
 
+	WidgetId Context::FindWindowUnderMouse(std::uint64_t _frame) const
+	{
 		for (auto id = windowOrder.rbegin(); id != windowOrder.rend(); ++id)
 		{
 			const WindowState& window = windows.at(*id);
 			if (window.lastFrame == _frame && window.hitRect.Contains(input.mousePosition))
-				return { .window = *id };
+				return *id;
 		}
-		return {};
+		return InvalidWidgetId;
 	}
 
 	void Context::UpdateMouseTarget()
@@ -585,6 +591,9 @@ namespace Reverie
 			const auto focus = std::ranges::find(focusOrder, focusId, &FocusEntry::id);
 			if (key != nullptr && key->key == Key::Escape && (focus == focusOrder.end() || focus->window != popups.back().id))
 			{
+				// 하위 메뉴를 연 줄에 마우스가 그대로 있어도 다시 열리지 않게 한다. 다른 곳에 갔다 오면 풀린다.
+				if (popups.back().submenu)
+					hoveredTime = -std::numeric_limits<float>::infinity();
 				popups.pop_back();
 				input.keyboard.pop_back();
 			}
@@ -596,9 +605,10 @@ namespace Reverie
 			return;
 
 		// 누른 팝업의 자식을 닫는다. 팝업 밖을 눌렀으면 모두 닫는다.
+		// 하위 메뉴는 그대로 둔다. 닫으면 부모의 다른 줄을 고르는 데 두 번 눌러야 한다.
 		const auto pressed = std::ranges::find(popups, mouseTarget.window, &PopupState::id);
-		const auto firstClosed = pressed != popups.end() ? pressed + 1 : popups.begin();
 		const bool onPopup = pressed != popups.end();
+		const auto firstClosed = onPopup ? std::find_if_not(pressed + 1, popups.end(), [](const PopupState& _popup) { return _popup.submenu; }) : popups.begin();
 		if (firstClosed != popups.end())
 		{
 			popups.erase(firstClosed, popups.end());
@@ -710,6 +720,13 @@ namespace Reverie
 	void Context::ClosePopup(WidgetId _id)
 	{
 		popups.erase(std::ranges::find(popups, _id, &PopupState::id), popups.end());
+	}
+
+	void Context::CloseSubmenu()
+	{
+		const auto current = std::ranges::find(popups, currentWindow, &PopupState::id);
+		if (current != popups.end() && current + 1 != popups.end() && (current + 1)->submenu)
+			popups.erase(current + 1, popups.end());
 	}
 
 	bool Context::IsPopupOpen(WidgetId _id) const
