@@ -252,6 +252,7 @@ namespace Reverie
 				input.keyboard.pop_back();
 			}
 		}
+		UpdateWindowMove();
 		UpdateMouseTarget();    // 지난 프레임의 focusOrder를 본다
 		UpdateDropTarget();
 		dragScrolled = false;
@@ -267,6 +268,7 @@ namespace Reverie
 		{
 			dock->Set(*nextDockLayout);
 			nextDockLayout.reset();
+			moveStartDock.reset();    // 앱이 정한 배치를 Esc가 되돌리지 않는다
 		}
 
 		drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
@@ -286,6 +288,7 @@ namespace Reverie
 		const bool labeled = dragged && !drag.label.empty();
 		if (labeled)
 			DrawDragLabel();
+		const bool guided = DrawDockGuides();
 
 		inFrame = false;
 		inLayout = false;
@@ -333,6 +336,8 @@ namespace Reverie
 			addList(windows.at(TooltipId).drawList);
 		if (labeled)
 			addList(windows.at(DragLabelId).drawList);
+		if (guided)
+			addList(dockGuideList);
 
 		if (const auto active = windows.find(activeWindow); active != windows.end() && active->second.lastFrame != frameCount)
 			activeWindow = InvalidWidgetId;    // 닫혔다

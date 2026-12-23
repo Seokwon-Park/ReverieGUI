@@ -176,8 +176,9 @@ namespace Reverie
 		[[nodiscard]] WidgetId GetHoveredWindow() const { return mouseTarget.window; }   // 마우스 아래의 맨 앞 창이나 팝업
 		[[nodiscard]] WidgetId GetActiveWindow() const { return activeWindow; }     // 마지막으로 누르거나 연 창. 창 밖을 누르면 없다
 
-		// 창을 붙여 두는 배치. DockSpace가 그 자리를 만든다. 프레임 안에서 바꾸면 다음 프레임부터 적용된다.
-		// 앱을 끌 때 GetDockLayout을 저장했다가 켤 때 되돌리면 사용자가 바꾼 크기가 남는다. 빈 DockNode면 모든 창이 떠 있다.
+		// 창을 붙여 두는 배치. DockSpace가 그 자리를 만들고, 사용자가 창을 끌어서 떼거나 붙이면 바뀐다.
+		// 프레임 안에서 바꾸면 다음 프레임부터 적용된다.
+		// 앱을 끌 때 GetDockLayout을 저장했다가 켤 때 되돌리면 사용자가 바꾼 배치가 남는다. 빈 DockNode면 모든 창이 떠 있다.
 		void SetDockLayout(DockNode _layout);
 		[[nodiscard]] DockNode GetDockLayout() const;
 		[[nodiscard]] bool     IsWindowDocked(WidgetId _id) const;    // 이번 프레임의 DockSpace 뒤에 부른다
@@ -325,6 +326,9 @@ namespace Reverie
 		void UpdateDrag();
 		void UpdateFocus();
 		void UpdateDropTarget();
+		void UpdateWindowMove();
+		[[nodiscard]] std::optional<Vec2> MeasureDockedWindow(WidgetId _id, std::uint64_t _frame) const;    // 그 프레임에 없던 창은 값이 없다
+		[[nodiscard]] bool DrawDockGuides();    // 그린 것이 있으면 true
 		void UpdateDockSplitters();
 		void ArrangeDock(DrawList& _draw, const Rect& _rect);
 		void DrawDragLabel();
@@ -403,6 +407,11 @@ namespace Reverie
 		std::unique_ptr<DockTree> dock;
 		std::unique_ptr<DockNode> nextDockLayout;    // 다음 프레임에 적용할 것
 		std::uint64_t             dockFrame = 0;     // 마지막으로 DockSpace를 부른 프레임
+		DrawList                  dockGuideList;     // 모든 창보다 위에 그린다
+
+		WidgetId                  movingWindow = InvalidWidgetId;    // 제목 줄을 누르고 있는 창
+		Rect                      moveStartRect;                     // 옮기기 전으로 되돌릴 값들
+		std::unique_ptr<DockNode> moveStartDock;                     // 붙어 있던 창을 뗐을 때만 있다
 
 		DragState              drag;                              // 누르고 있는 위젯이 끌 수 있는 것이면 그 값
 		std::vector<DropEntry> dropTargets;                       // 지난 프레임에 불린 순서. UpdateDropTarget 뒤로는 이번 프레임의 것

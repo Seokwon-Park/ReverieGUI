@@ -148,6 +148,60 @@ namespace Reverie
 		return node != nullptr && node->visible ? std::optional(node->rect) : std::nullopt;
 	}
 
+	const DockTree::Node* DockTree::FindNodeAt(const Node& _node, Vec2 _point)
+	{
+		if (!_node.visible || !_node.rect.Contains(_point))
+			return nullptr;
+		if (_node.window != InvalidWidgetId)
+			return &_node;
+		for (const Node& child : _node.children)
+			if (const Node* found = FindNodeAt(child, _point))
+				return found;
+		return nullptr;    // 칸 사이다
+	}
+
+	std::optional<DockTree::Cell> DockTree::FindCell(Vec2 _point) const
+	{
+		const Node* node = FindNodeAt(root, _point);
+		return node != nullptr ? std::optional(Cell{ node->window, node->rect }) : std::nullopt;
+	}
+
+	void DockTree::Remove(WidgetId _window)
+	{
+		if (Node* node = FindNode(_window))
+		{
+			node->window = InvalidWidgetId;    // 빈 칸은 Set이 버린다
+			Set(Get());
+		}
+	}
+
+	void DockTree::Insert(WidgetId _window, WidgetId _target, DockSide _side)
+	{
+		RV_ASSERT(_window != InvalidWidgetId && _window != _target);
+		Remove(_window);
+
+		Node* target = _target != InvalidWidgetId ? FindNode(_target) : &root;
+		RV_ASSERT(target != nullptr && "배치에 없는 창의 옆에 붙이려고 했다");
+		if (target == nullptr)
+			return;
+
+		const float share = _target != InvalidWidgetId ? 0.5f : 0.25f;
+		Node added;
+		added.window = _window;
+		added.weight = share;
+
+		// 두 칸으로 나눈 것을 그 자리에 넣는다. 부모와 방향이 같거나 target이 비어 있으면 Set이 정리한다.
+		Node split;
+		split.direction = _side == DockSide::Left || _side == DockSide::Right ? Direction::Row : Direction::Column;
+		split.weight = target->weight;
+		target->weight = 1.0f - share;
+		const bool isFirst = _side == DockSide::Left || _side == DockSide::Top;
+		split.children.push_back(isFirst ? std::move(added) : std::move(*target));
+		split.children.push_back(isFirst ? std::move(*target) : std::move(added));
+		*target = std::move(split);
+		Set(Get());
+	}
+
 	// ---------------------------------------------------------------- 놓기
 
 	void DockTree::ClearRects()
@@ -161,6 +215,7 @@ namespace Reverie
 	{
 		splitters.clear();
 		neighbors.clear();
+		space = _rect;
 		Measure(root, _gap, _measure);
 		if (root.visible)
 			Place(root, _rect, _gap, InvalidWidgetId);

@@ -119,7 +119,12 @@ namespace Reverie
 		(void)context.ButtonBehavior(titleId);
 		const WidgetId active = context.GetActiveId();
 		if (active == titleId && input.IsPressed(MouseButton::Left))
+		{
 			context.windowGrab = window.shown;
+			context.movingWindow = id;    // 붙이고 떼는 것은 UpdateWindowMove가 한다
+			context.moveStartRect = window.rect;
+			context.moveStartDock.reset();
+		}
 		if (!window.docked && context.dragging && (active == titleId || active == resizeId))
 		{
 			const Rect& grab = context.windowGrab;
