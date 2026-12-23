@@ -126,6 +126,13 @@ namespace Reverie
 		// 글자를 입력받는 중이면 true. 앱은 이때 키보드 단축키를 처리하지 않는 것이 좋다.
 		[[nodiscard]] bool WantsTextInput() const { return focusId != InvalidWidgetId; }
 
+		// UI를 다른 것 위에 겹쳐 그리는 앱이 입력을 나눌 때 쓴다. true면 앱은 그 입력을 처리하지 않는다. 프레임 밖에서 부른다.
+		// _position에 창이나 위젯이 있다. 팝업이 떠 있으면 바깥을 눌러 닫을 수 있으므로 어디든 true다.
+		// 누르고 있는 동안에는 부르지 말고 누른 순간의 결과를 뗄 때까지 쓴다.
+		[[nodiscard]] bool WantsMouse(Vec2 _position) const;
+		// Esc는 팝업을 닫거나 끌기를 취소하는 데도 쓴다
+		[[nodiscard]] bool WantsKey(Key _key) const { return WantsTextInput() || (_key == Key::Escape && (!popups.empty() || activeId != InvalidWidgetId)); }
+
 		// 커서의 위치. 백엔드가 한자 후보 창을 띄울 곳으로 쓴다.
 		[[nodiscard]] const Rect& GetCaretRect() const { return caretRect; }
 		void SetCaretRect(const Rect& _rect) { caretRect = _rect; }
@@ -317,7 +324,7 @@ namespace Reverie
 		void         EndFloating();
 
 		[[nodiscard]] MouseTarget FindMouseTarget(std::uint64_t _frame) const;    // 그 프레임에 있던 것 중에서 찾는다
-		[[nodiscard]] WidgetId    FindWindowUnderMouse(std::uint64_t _frame) const;    // 팝업은 없는 것으로 친다
+		[[nodiscard]] WidgetId    FindWindowAt(Vec2 _position, std::uint64_t _frame) const;    // 팝업은 없는 것으로 친다
 		[[nodiscard]] bool        IsMouseOnCurrentWindow() const { return input.mouseInside && !mouseTarget.blocked && mouseTarget.window == currentWindow; }
 		void UpdateMouseTarget();
 		void CloseMissingPopups();

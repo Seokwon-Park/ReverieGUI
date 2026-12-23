@@ -26,10 +26,11 @@ namespace
 	struct TestWindow
 	{
 		Context       context;
-		Win32Platform platform{ context };
+		Win32Platform platform;
 		HWND          window = nullptr;
 
-		TestWindow()
+		explicit TestWindow(bool _takesInput = false)
+			: platform(context, _takesInput)
 		{
 			WNDCLASSW windowClass = {};
 			windowClass.lpfnWndProc = TestWindowProc;
@@ -263,4 +264,206 @@ TEST(Win32Keyboard, CompositionMessagesAreTakenOnlyWhileTyping)
 	CHECK(test.platform.HandleMessage(test.window, WM_IME_COMPOSITION, 0, 0) == 0);
 	(void)test.platform.HandleMessage(test.window, WM_IME_ENDCOMPOSITION, 0, 0);
 	CHECK(test.Frame().composition.empty());
+}
+
+// ---------------------------------------------------------------- 다른 UI와 함께 쓰기
+
+namespace
+{
+	// (20, 20)부터 100x100인 창 하나와 그 안의 입력칸
+	struct SharedWindow : TestWindow
+	{
+		std::string text;
+		WidgetId    field = InvalidWidgetId;
+		bool        popup = false;
+		MouseCursor cursor = MouseCursor::Arrow;
+
+		SharedWindow() : TestWindow(true) { Draw(); }
+
+		void Draw(bool _appWantsText = false)
+		{
+			context.BeginFrame(0.0f, { 200, 200 });
+			context.SetMouseCursor(cursor);
+			if (const WindowScope scope(context, "Panel", { .rect = { 20, 20, 100, 100 }, .minSize = { 50, 50 } }); scope)
+			{
+				field = context.GetId("Field");
+				(void)InputText(context, "Field", text);
+				if (popup)
+					context.OpenPopup(context.GetId("Menu"));
+				popup = false;
+				if (const PopupScope menu(context, "Menu"); menu)
+					(void)Button(context, "Item");
+			}
+			context.EndFrame();
+			platform.Update(window, _appWantsText);
+		}
+
+		// UI가 가져갔는지
+		bool Takes(UINT _message, int _x, int _y) { return platform.HandleMessage(window, _message, 0, MAKELPARAM(_x, _y)).has_value(); }
+		bool TakesKey(UINT _message, WPARAM _key) { return platform.HandleMessage(window, _message, _key, 0).has_value(); }
+	};
+}
+
+TEST(Win32Shared, MouseGoesToWhatIsUnderIt)
+{
+	SharedWindow test;
+	REQUIRE(test.window != nullptr);
+	CHECK(!test.Takes(WM_MOUSEMOVE, 5, 5));
+	CHECK(!test.platform.OwnsMouse());
+	CHECK(!test.Takes(WM_MOUSEWHEEL, 0, 0));
+	CHECK(test.Takes(WM_MOUSEMOVE, 60, 60));     // 프레임을 기다리지 않고 바로 안다
+	CHECK(test.platform.OwnsMouse());
+	CHECK(test.Takes(WM_MOUSEWHEEL, 0, 0));
+	CHECK(test.Takes(WM_XBUTTONDOWN, 60, 60));
+	CHECK(!test.Takes(WM_XBUTTONUP, 60, 60));
+
+	// 움직임 없이 바로 눌러도 그 자리로 판정한다
+	CHECK(!test.Takes(WM_LBUTTONDOWN, 5, 5));
+	CHECK(!test.Takes(WM_LBUTTONUP, 5, 5));
+	CHECK(test.Takes(WM_LBUTTONDOWN, 60, 60));
+	CHECK(test.Takes(WM_LBUTTONUP, 60, 60));
+
+	(void)test.Takes(WM_MOUSELEAVE, 0, 0);
+	CHECK(!test.platform.OwnsMouse());
+}
+
+TEST(Win32Shared, PressKeepsItsOwnerUntilRelease)
+{
+	SharedWindow test;
+	REQUIRE(test.window != nullptr);
+	// UI에서 시작한 끌기
+	CHECK(test.Takes(WM_LBUTTONDOWN, 60, 60));
+	CHECK(GetCapture() == test.window);
+	CHECK(test.Takes(WM_MOUSEMOVE, 190, 190));
+	CHECK(test.Takes(WM_RBUTTONDOWN, 190, 190));
+	CHECK(test.Takes(WM_RBUTTONUP, 190, 190));
+	test.Draw();
+	CHECK(test.Takes(WM_LBUTTONUP, 190, 190));
+	CHECK(GetCapture() == nullptr);
+	CHECK(!test.platform.OwnsMouse());
+
+	// 앱에서 시작한 끌기. 캡처는 앱의 일이다
+	CHECK(!test.Takes(WM_LBUTTONDOWN, 190, 190));
+	CHECK(GetCapture() == nullptr);
+	SetCapture(test.window);
+	CHECK(!test.Takes(WM_MOUSEMOVE, 60, 60));
+	CHECK(!test.Takes(WM_RBUTTONDOWN, 60, 60));
+	CHECK(!test.Takes(WM_RBUTTONUP, 60, 60));
+	test.Draw();
+	CHECK(!test.platform.OwnsMouse());
+	test.Send(WM_KILLFOCUS);                      // 다른 UI가 끌면서 새 창을 열 때도 온다
+	CHECK(GetCapture() == test.window);
+	CHECK(!test.Takes(WM_LBUTTONUP, 60, 60));
+	CHECK(GetCapture() == test.window);
+	CHECK(test.platform.OwnsMouse());
+	ReleaseCapture();
+}
+
+TEST(Win32Shared, ReleaseWithoutPressGoesToApp)
+{
+	SharedWindow test;
+	REQUIRE(test.window != nullptr);
+	CHECK(test.Takes(WM_MOUSEMOVE, 60, 60));
+	CHECK(!test.Takes(WM_LBUTTONUP, 60, 60));
+	CHECK(!test.TakesKey(WM_KEYUP, 'W'));
+}
+
+TEST(Win32Shared, KeysGoToFocusedField)
+{
+	SharedWindow test;
+	REQUIRE(test.window != nullptr);
+	CHECK(!test.TakesKey(WM_KEYDOWN, 'W'));
+	CHECK(!test.TakesKey(WM_CHAR, 'w'));
+	CHECK(!test.TakesKey(WM_KEYDOWN, VK_ESCAPE));
+	test.Draw();
+	test.context.SetFocus(test.field);
+	test.Draw();
+	REQUIRE(test.context.WantsTextInput());
+	CHECK(test.TakesKey(WM_KEYDOWN, 'W'));
+	CHECK(test.TakesKey(WM_CHAR, 'w'));
+	CHECK(test.TakesKey(WM_KEYDOWN, VK_ESCAPE));
+	CHECK(!test.TakesKey(WM_KEYUP, 'W'));
+
+	// 앱을 오른쪽 버튼으로 눌러도 키보드가 앱으로 간다. 그 전에 친 글자는 칸에 남는다
+	CHECK(!test.Takes(WM_RBUTTONDOWN, 5, 5));
+	CHECK(!test.Takes(WM_RBUTTONUP, 5, 5));
+	for (int i = 0; i < 4; ++i)
+		test.Draw();
+	CHECK(!test.context.WantsTextInput());
+	CHECK(!test.TakesKey(WM_KEYDOWN, 'W'));
+}
+
+TEST(Win32Shared, OpenPopupTakesEverythingAndEscape)
+{
+	SharedWindow test;
+	REQUIRE(test.window != nullptr);
+	test.popup = true;
+	test.Draw();
+	test.Draw();
+	CHECK(test.TakesKey(WM_KEYDOWN, VK_ESCAPE));
+	CHECK(!test.TakesKey(WM_KEYDOWN, 'W'));
+	test.Draw();                                 // Esc가 닫았다
+	CHECK(!test.TakesKey(WM_KEYDOWN, VK_ESCAPE));
+
+	test.popup = true;
+	test.Draw();
+	test.Draw();
+	CHECK(test.Takes(WM_LBUTTONDOWN, 190, 190)); // 닫는 데 쓴 누름은 뒤로 전하지 않는다
+	for (int i = 0; i < 3; ++i)                  // 화면이 막 바뀌었으면 누름을 한 프레임 미룬다
+		test.Draw();
+	CHECK(test.Takes(WM_LBUTTONUP, 190, 190));
+	CHECK(!test.platform.OwnsMouse());
+	CHECK(!test.Takes(WM_LBUTTONDOWN, 190, 190));
+	CHECK(!test.Takes(WM_LBUTTONUP, 190, 190));
+}
+
+TEST(Win32Shared, CursorOfAppIsReplaced)
+{
+	SharedWindow test;
+	REQUIRE(test.window != nullptr);
+	const LPARAM client = MAKELPARAM(HTCLIENT, WM_MOUSEMOVE);
+	const HCURSOR appCursor = LoadCursorW(nullptr, IDC_SIZEWE);
+	const auto takesCursor = [&] { return test.platform.HandleMessage(test.window, WM_SETCURSOR, 0, client).has_value(); };
+
+	SetCursor(appCursor);
+	(void)test.Takes(WM_MOUSEMOVE, 5, 5);
+	test.Draw();
+	CHECK(!takesCursor());
+	CHECK(GetCursor() == appCursor);
+	(void)test.Takes(WM_MOUSEMOVE, 60, 100);
+	CHECK(GetCursor() == nullptr);               // 이 테스트의 창 클래스에는 커서가 없다
+	CHECK(takesCursor());
+
+	// UI가 바꾼 커서를 되돌리느라 앱이 새로 정한 것을 덮지 않는다
+	test.cursor = MouseCursor::Text;
+	test.Draw();
+	CHECK(GetCursor() == LoadCursorW(nullptr, IDC_IBEAM));
+	test.cursor = MouseCursor::Arrow;
+	(void)test.Takes(WM_MOUSEMOVE, 5, 5);
+	SetCursor(appCursor);
+	test.Draw();
+	CHECK(GetCursor() == appCursor);
+}
+
+TEST(Win32Shared, InputMethodStaysOnForApp)
+{
+	SharedWindow test;
+	REQUIRE(test.window != nullptr);
+	const auto isOn = [&]
+	{
+		const HIMC method = ImmGetContext(test.window);
+		if (method != nullptr)
+			ImmReleaseContext(test.window, method);
+		return method != nullptr;
+	};
+	test.Draw(true);
+	if (!isOn())
+		return;    // 입력기가 없는 Windows
+	CHECK(!test.TakesKey(WM_IME_STARTCOMPOSITION, 0));
+	CHECK(!test.TakesKey(WM_IME_COMPOSITION, 0));
+	CHECK(!test.TakesKey(WM_IME_SETCONTEXT, TRUE));    // 앱이 조합 중인 글자를 Windows에 맡길 수 있다
+	test.Draw(false);
+	CHECK(!isOn());
+	test.Draw(true);
+	CHECK(isOn());
 }

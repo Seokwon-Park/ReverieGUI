@@ -1,5 +1,6 @@
 #include "ReverieWin32.h"
 
+#include <algorithm>
 #include <cstring>
 #include <cwchar>
 #include <string>
@@ -143,10 +144,16 @@ namespace Reverie
 			HWND window = nullptr;
 			HIMC handle = nullptr;
 		};
+
+		void FinishInputMethod(HWND _window, bool _keepText)
+		{
+			if (const InputMethod method(_window); method.handle != nullptr)
+				ImmNotifyIME(method.handle, NI_COMPOSITIONSTR, _keepText ? CPS_COMPLETE : CPS_CANCEL, 0);
+		}
 	}
 
-	Win32Platform::Win32Platform(Context& _context)
-		: context(_context)
+	Win32Platform::Win32Platform(Context& _context, bool _takesInput)
+		: context(_context), takesInput(_takesInput)
 	{
 		context.SetClipboard({ [this] { return ReadClipboard(window); }, [this](std::string_view _text) { WriteClipboard(window, _text); } });
 	}
@@ -160,6 +167,44 @@ namespace Reverie
 
 	std::optional<std::intptr_t> Win32Platform::HandleMessage(HWND__* _window, unsigned int _message, std::uintptr_t _wParam, std::intptr_t _lParam)
 	{
+		const std::uint32_t downBefore = buttonsDown;
+		const bool ownedBefore = mouseOwned;
+		const std::optional<std::intptr_t> result = ReadMessage(_window, _message, _wParam, _lParam);
+		if (result || !takesInput)
+			return result;
+
+		// 뗌은 그 버튼의 누름을 UI가 가져갔을 때만 가져간다. 아니면 앱에서 버튼이 눌린 채로 남는다.
+		const auto ownsRelease = [&](MouseButton _button) { return ownedBefore && (downBefore & (1u << static_cast<int>(_button))) != 0; };
+		bool taken = false;
+		switch (_message)
+		{
+		case WM_MOUSEMOVE:
+		case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL:
+		case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
+		case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK:
+		case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK:
+		case WM_XBUTTONDOWN: case WM_XBUTTONDBLCLK:
+			taken = mouseOwned;
+			break;
+		case WM_LBUTTONUP: taken = ownsRelease(MouseButton::Left); break;
+		case WM_RBUTTONUP: taken = ownsRelease(MouseButton::Right); break;
+		case WM_MBUTTONUP: taken = ownsRelease(MouseButton::Middle); break;
+
+		// 키를 떼는 것은 늘 앱에도 알린다. 글자를 입력하기 전부터 누르고 있던 키일 수 있다.
+		case WM_KEYDOWN: case WM_SYSKEYDOWN:
+			taken = _wParam == VK_ESCAPE ? context.WantsKey(Key::Escape) : context.WantsTextInput();
+			break;
+		case WM_CHAR:
+			taken = context.WantsTextInput();
+			break;
+		}
+		if (!taken)
+			return std::nullopt;
+		return DefWindowProcW(_window, _message, _wParam, _lParam);    // Alt+F4 같은 것은 그대로 동작한다
+	}
+
+	std::optional<std::intptr_t> Win32Platform::ReadMessage(HWND__* _window, unsigned int _message, std::uintptr_t _wParam, std::intptr_t _lParam)
+	{
 		constexpr int Left = static_cast<int>(MouseButton::Left);
 		constexpr int Right = static_cast<int>(MouseButton::Right);
 		constexpr int Middle = static_cast<int>(MouseButton::Middle);
@@ -170,12 +215,17 @@ namespace Reverie
 		case WM_MOUSEMOVE:
 			context.AddMousePosition(GetPosition(_lParam));
 			TrackLeave(_window);
+			if (buttonsDown == 0)
+				SetMouseOwned(_window, context.WantsMouse(GetPosition(_lParam)));
 			break;
 
 		case WM_MOUSELEAVE:
 			trackingLeave = false;
 			if (buttonsDown == 0)   // 끌고 있는 중에는 밖에서도 위치를 계속 받는다
+			{
 				context.AddMouseLeave();
+				SetMouseOwned(_window, false);
+			}
 			break;
 
 		// CS_DBLCLKS가 있는 창은 두 번째 누름을 DBLCLK로 보낸다
@@ -191,8 +241,9 @@ namespace Reverie
 			break;
 
 		// 마우스가 움직일 때마다 온다. 화살표일 때는 앱이 정한 커서를 그대로 둔다.
+		// 마우스를 가져갔을 때는 뒤에 있는 것이 정한 커서가 남지 않게 화살표도 직접 그린다.
 		case WM_SETCURSOR:
-			if (LOWORD(_lParam) != HTCLIENT || context.GetMouseCursor() == MouseCursor::Arrow)
+			if (LOWORD(_lParam) != HTCLIENT || (context.GetMouseCursor() == MouseCursor::Arrow && !(takesInput && mouseOwned)))
 				break;
 			ApplyCursor(_window);
 			return TRUE;
@@ -208,6 +259,8 @@ namespace Reverie
 
 		// 조합 중인 글자는 InputText가 그린다. DefWindowProc에 넘기면 Windows도 작은 창에 그린다.
 		case WM_IME_SETCONTEXT:
+			if (!context.WantsTextInput())
+				break;
 			return DefWindowProcW(_window, _message, _wParam, _lParam & ~static_cast<LPARAM>(ISC_SHOWUICOMPOSITIONWINDOW));
 
 		case WM_IME_STARTCOMPOSITION:
@@ -239,7 +292,7 @@ namespace Reverie
 			EndComposition(_window, true);
 			[[fallthrough]];
 		case WM_CANCELMODE:
-			if (buttonsDown != 0 && GetCapture() == _window)
+			if (buttonsDown != 0 && (!takesInput || mouseOwned) && GetCapture() == _window)
 				ReleaseCapture();   // 바로 아래 WM_CAPTURECHANGED로 이어진다
 			break;
 
@@ -257,15 +310,25 @@ namespace Reverie
 		return std::nullopt;
 	}
 
-	void Win32Platform::Update(HWND__* _window)
+	void Win32Platform::Update(HWND__* _window, bool _appWantsText)
 	{
 		window = _window;
+
+		const InputState& input = context.GetInput();
+
+		// 앱을 누르면 어느 버튼이든 키보드도 앱으로 간다
+		if (takesInput && !mouseOwned && std::ranges::find(input.mousePressed, true) != input.mousePressed.end())
+			context.SetFocus(InvalidWidgetId);
+
+		// 마우스가 가만히 있어도 그 아래에서 창이 열리거나 닫힐 수 있다
+		if (buttonsDown == 0)
+			SetMouseOwned(_window, input.mouseInside && context.WantsMouse(input.mousePosition));
 
 		// 누르고 있거나 마우스가 가만히 있으면 WM_SETCURSOR가 오지 않으므로 바뀔 때 직접 바꾼다
 		if (context.GetMouseCursor() != shownCursor)
 		{
 			shownCursor = context.GetMouseCursor();
-			if (context.GetInput().mouseInside)
+			if (input.mouseInside && (!takesInput || mouseOwned))
 				ApplyCursor(_window);
 		}
 
@@ -273,18 +336,32 @@ namespace Reverie
 		if (composing && context.GetFocusId() != composingId)
 			EndComposition(_window, false);
 
-		if (context.WantsTextInput() != inputMethodOn)
+		if (const bool wantsText = context.WantsTextInput() || _appWantsText; wantsText != inputMethodOn)
 		{
-			inputMethodOn = context.WantsTextInput();
+			inputMethodOn = wantsText;
 			ImmAssociateContextEx(_window, nullptr, inputMethodOn ? IACE_DEFAULT : 0);
 		}
 	}
 
+	void Win32Platform::SetMouseOwned(HWND__* _window, bool _owned)
+	{
+		if (mouseOwned == _owned)
+			return;
+		mouseOwned = _owned;
+		if (takesInput && _owned)
+			ApplyCursor(_window);    // 앱이 정한 커서가 남아 있다
+	}
+
 	void Win32Platform::OnButton(HWND__* _window, int _button, bool _down, std::uintptr_t _wParam, std::intptr_t _lParam)
 	{
-		// 누른 곳으로 포커스가 옮겨 가기 전에 조합하던 글자를 원래 칸에 넣는다
-		if (_down)
+		if (_down && buttonsDown == 0)
+			SetMouseOwned(_window, context.WantsMouse(GetPosition(_lParam)));
+
+		// 누른 곳으로 포커스가 옮겨 가기 전에 조합하던 글자를 원래 칸에 넣는다. 앱의 칸에서 조합하던 것도 그렇다.
+		if (_down && composing)
 			EndComposition(_window, true);
+		else if (_down && takesInput && mouseOwned)
+			FinishInputMethod(_window, true);
 
 		context.AddMousePosition(GetPosition(_lParam));
 		context.AddMouseButton(static_cast<MouseButton>(_button), _down, { (_wParam & MK_CONTROL) != 0, (_wParam & MK_SHIFT) != 0, GetKeyState(VK_MENU) < 0 });
@@ -293,14 +370,17 @@ namespace Reverie
 		const std::uint32_t bit = 1u << _button;
 		buttonsDown = _down ? (buttonsDown | bit) : (buttonsDown & ~bit);
 
+		const bool captures = !takesInput || mouseOwned;
 		if (before == 0 && buttonsDown != 0)
 		{
-			SetCapture(_window);
+			if (captures)
+				SetCapture(_window);
 		}
 		else if (before != 0 && buttonsDown == 0)
 		{
-			if (GetCapture() == _window)
+			if (captures && GetCapture() == _window)
 				ReleaseCapture();
+			SetMouseOwned(_window, context.WantsMouse(GetPosition(_lParam)));
 
 			// 창 밖에서 뗐으면 다시 요청하는 즉시 WM_MOUSELEAVE가 온다
 			trackingLeave = false;
@@ -380,8 +460,7 @@ namespace Reverie
 			return;
 
 		// 남길 글자는 이 함수가 끝나기 전에 WM_IME_COMPOSITION으로 돌아온다
-		if (const InputMethod method(_window); method.handle != nullptr)
-			ImmNotifyIME(method.handle, NI_COMPOSITIONSTR, _keepText ? CPS_COMPLETE : CPS_CANCEL, 0);
+		FinishInputMethod(_window, _keepText);
 		if (composing)
 			context.AddComposition({}, 0);
 		composing = false;

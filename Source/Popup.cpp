@@ -214,7 +214,7 @@ namespace Reverie
 		// 열려 있는 메뉴가 밖의 입력을 막으므로 ButtonBehavior는 다른 제목에 올라온 마우스를 모른다
 		const bool barOpen = !context.popups.empty() && context.popups.front().menuBar == context.currentMenuBar;
 		const bool mouseOver = _enabled && last && input.mouseInside && context.mouseTarget.blocked
-			&& context.FindWindowUnderMouse(context.frameCount - 1) == context.currentWindow && last->visible.Contains(input.mousePosition);
+			&& context.FindWindowAt(input.mousePosition, context.frameCount - 1) == context.currentWindow && last->visible.Contains(input.mousePosition);
 		const bool pressed = context.GetActiveId() == id && input.IsPressed(MouseButton::Left);
 		if (last && (pressed || (barOpen && mouseOver)))
 			Open(last->rect, false);

@@ -595,18 +595,25 @@ namespace Reverie
 		}
 		if (!popups.empty())
 			return { .blocked = true };
-		return { .window = FindWindowUnderMouse(_frame) };
+		return { .window = FindWindowAt(input.mousePosition, _frame) };
 	}
 
-	WidgetId Context::FindWindowUnderMouse(std::uint64_t _frame) const
+	WidgetId Context::FindWindowAt(Vec2 _position, std::uint64_t _frame) const
 	{
 		for (auto id = windowOrder.rbegin(); id != windowOrder.rend(); ++id)
 		{
 			const WindowState& window = windows.at(*id);
-			if (window.lastFrame == _frame && window.hitRect.Contains(input.mousePosition))
+			if (window.lastFrame == _frame && window.hitRect.Contains(_position))
 				return *id;
 		}
 		return InvalidWidgetId;
+	}
+
+	bool Context::WantsMouse(Vec2 _position) const
+	{
+		if (!popups.empty() || FindWindowAt(_position, inFrame ? frameCount - 1 : frameCount) != InvalidWidgetId)
+			return true;
+		return hoveredId != InvalidWidgetId && _position == input.mousePosition;    // 창 밖에 바로 놓은 위젯
 	}
 
 	void Context::UpdateMouseTarget()
