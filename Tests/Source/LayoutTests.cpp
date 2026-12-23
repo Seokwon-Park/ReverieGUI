@@ -3,6 +3,7 @@
 #include <limits>
 
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestContext.h"
 #include "TestFont.h"
 #include "TestFramework.h"
 
@@ -56,7 +57,7 @@ namespace
 
 TEST(Layout, GrowSharesRemainingSpace)
 {
-	Context context;
+	Test::TestContext context;
 	LayoutFrame(context, { 10, 20, 460, 40 }, { .padding = Padding::All(6), .gap = 4 }, [&]
 	{
 		Leaf(context, 1, FixedBox(100, 20));
@@ -72,7 +73,7 @@ TEST(Layout, GrowSharesRemainingSpace)
 
 TEST(Layout, GrowUsesWeights)
 {
-	Context context;
+	Test::TestContext context;
 	LayoutRow(context, 400, 0, { GrowBox(2), GrowBox(1), GrowBox(1) });
 	CHECK(RectOf(context, 1).w == 200.0f);
 	CHECK(RectOf(context, 2).w == 100.0f);
@@ -81,7 +82,7 @@ TEST(Layout, GrowUsesWeights)
 
 TEST(Layout, GrowStopsAtMinAndOverflows)
 {
-	Context context;
+	Test::TestContext context;
 	LayoutRow(context, 100, 0, { GrowBox(1, 48), GrowBox(1, 48), GrowBox(1, 48) });
 	CHECK(RectOf(context, 1).w == 48.0f);
 	CHECK((RectOf(context, 3) == Rect{ 96, 0, 48, 20 }));
@@ -89,7 +90,7 @@ TEST(Layout, GrowStopsAtMinAndOverflows)
 
 TEST(Layout, GrowMaxGivesRestToSiblings)
 {
-	Context context;
+	Test::TestContext context;
 	LayoutRow(context, 300, 0, { GrowBox(1, 0, 50), GrowBox(), GrowBox() });
 	CHECK(RectOf(context, 1).w == 50.0f);
 	CHECK(RectOf(context, 2).w == 125.0f);
@@ -99,7 +100,7 @@ TEST(Layout, GrowMaxGivesRestToSiblings)
 TEST(Layout, GrowWithMinAndMaxTogetherFillsExactly)
 {
 	// 처음 몫은 100씩이다. 첫째를 최대 90에 먼저 고정해 버리면 전체가 340이 되어 넘친다.
-	Context context;
+	Test::TestContext context;
 	LayoutRow(context, 300, 0, { GrowBox(1, 0, 90), GrowBox(1, 250), GrowBox() });
 	CHECK(RectOf(context, 1).w == 25.0f);
 	CHECK(RectOf(context, 2).w == 250.0f);
@@ -108,7 +109,7 @@ TEST(Layout, GrowWithMinAndMaxTogetherFillsExactly)
 
 TEST(Layout, FitAddsChildrenGapAndPadding)
 {
-	Context context;
+	Test::TestContext context;
 	LayoutFrame(context, { 0, 0, 200, 400 }, { .direction = Direction::Column }, [&]
 	{
 		const BoxScope column(context, { .width = Size::Grow(), .direction = Direction::Column, .padding = Padding{ 1, 2, 3, 4 }, .gap = 5 }, 1);
@@ -124,7 +125,7 @@ TEST(Layout, FitAddsChildrenGapAndPadding)
 TEST(Layout, FitParentTakesWidestGrowChild)
 {
 	// 메뉴처럼 가장 긴 항목에 맞춰 모두 같은 폭이 된다
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	WidgetId ids[2] = {};
 	LayoutFrame(context, { 0, 0, 500, 500 }, {}, [&]
@@ -144,7 +145,7 @@ TEST(Layout, GrowKeepsContentUnlessClipped)
 {
 	for (const bool clip : { false, true })
 	{
-		Context context;
+		Test::TestContext context;
 		LayoutFrame(context, { 0, 0, 100, 40 }, {}, [&]
 		{
 			for (WidgetId id = 1; id <= 2; ++id)
@@ -164,7 +165,7 @@ TEST(Layout, SpacerPushesToTheEnd)
 {
 	for (const Direction direction : { Direction::Row, Direction::Column })
 	{
-		Context context;
+		Test::TestContext context;
 		LayoutFrame(context, { 0, 0, 300, 200 }, { .direction = direction, .padding = Padding::All(4) }, [&]
 		{
 			Leaf(context, 1, FixedBox(50, 20));
@@ -180,7 +181,7 @@ TEST(Layout, AlignsBothAxes)
 {
 	for (const Direction direction : { Direction::Row, Direction::Column })
 	{
-		Context context;
+		Test::TestContext context;
 		LayoutFrame(context, { 0, 0, 200, 100 }, { .direction = direction, .alignX = Align::Center, .alignY = Align::End }, [&]
 		{
 			Leaf(context, 1, FixedBox(50, 20));
@@ -189,14 +190,14 @@ TEST(Layout, AlignsBothAxes)
 	}
 
 	// 자리가 모자라면 가운데 정렬이어도 앞에서부터 놓는다
-	Context context;
+	Test::TestContext context;
 	LayoutFrame(context, { 0, 0, 100, 100 }, { .alignX = Align::Center }, [&] { Leaf(context, 1, FixedBox(150, 20)); });
 	CHECK(RectOf(context, 1).x == 0.0f);
 }
 
 TEST(Layout, EdgesAreWholePixelsWithoutSeams)
 {
-	Context context;
+	Test::TestContext context;
 	LayoutRow(context, 100, 0, { GrowBox(), GrowBox(), GrowBox(), GrowBox(), GrowBox(), GrowBox(), GrowBox() });
 	float edge = 0.0f;
 	for (WidgetId id = 1; id <= 7; ++id)
@@ -211,7 +212,7 @@ TEST(Layout, EdgesAreWholePixelsWithoutSeams)
 
 TEST(Layout, StrangeSizesDoNotHang)
 {
-	Context context;
+	Test::TestContext context;
 	LayoutRow(context, -50, 4, { GrowBox(), GrowBox(1, 10) });
 	CHECK(RectOf(context, 1).w == 0.0f);
 	CHECK(RectOf(context, 2).w == 10.0f);
@@ -226,7 +227,7 @@ TEST(Layout, StrangeSizesDoNotHang)
 
 TEST(LayoutText, WrapsAtSpacesAndPushesNextBox)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	const auto heightOf = [&](std::string_view _text, float _width)
 	{
@@ -251,7 +252,7 @@ TEST(LayoutText, WrapsAtSpacesAndPushesNextBox)
 
 TEST(LayoutText, WrappedLinesStayInsideWidth)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	const DrawData& data = LayoutFrame(context, { 100, 0, 47, 500 }, { .direction = Direction::Column }, [&]
 	{
@@ -268,7 +269,7 @@ TEST(LayoutText, WrappedLinesStayInsideWidth)
 
 TEST(LayoutDraw, ParentIsBehindChildren)
 {
-	Context context;
+	Test::TestContext context;
 	constexpr Color Back = Color::FromBytes(1, 2, 3);
 	constexpr Color Front = Color::FromBytes(4, 5, 6);
 	const DrawData& data = LayoutFrame(context, { 0, 0, 100, 100 }, { .style = { .background = Back } }, [&]
@@ -282,7 +283,7 @@ TEST(LayoutDraw, ParentIsBehindChildren)
 
 TEST(LayoutDraw, ClipOnlyWhenChildrenOverflow)
 {
-	Context context;
+	Test::TestContext context;
 	const auto draw = [&](float _childWidth) -> const DrawData&
 	{
 		return LayoutFrame(context, { 0, 0, 800, 600 }, {}, [&]
@@ -321,7 +322,7 @@ namespace
 
 TEST(LayoutInput, ButtonIsClickedWhereItIsDrawn)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	const auto frame = [&]
 	{
@@ -342,7 +343,7 @@ TEST(LayoutInput, ButtonIsClickedWhereItIsDrawn)
 
 TEST(LayoutInput, ClippedPartIsNotClickable)
 {
-	Context context;
+	Test::TestContext context;
 	const auto frame = [&]
 	{
 		bool clicked = false;
@@ -361,7 +362,7 @@ TEST(LayoutInput, ClippedPartIsNotClickable)
 TEST(LayoutInput, ChangingLabelKeepsHold)
 {
 	// 누르는 동안 글자와 폭이 바뀌어도 ###ID가 같으면 같은 버튼이다
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	int count = 0;
 	const auto frame = [&]
@@ -379,7 +380,7 @@ TEST(LayoutInput, ChangingLabelKeepsHold)
 
 TEST(LayoutInput, SameLabelInTwoLayouts)
 {
-	Context context;
+	Test::TestContext context;
 	int left = 0;
 	int right = 0;
 	const auto frame = [&]
@@ -402,7 +403,7 @@ TEST(LayoutInput, SameLabelInTwoLayouts)
 
 TEST(LayoutInput, RectIsForgottenWhenWidgetIsGone)
 {
-	Context context;
+	Test::TestContext context;
 	LayoutRow(context, 100, 0, { GrowBox() });
 	CHECK(context.GetLayoutRect(1).has_value());
 	LayoutRow(context, 100, 0, {});

@@ -7,6 +7,7 @@
 
 #include "ReverieGUI/ReverieGUI.h"
 #include "TestDesk.h"
+#include "TestContext.h"
 #include "TestFont.h"
 #include "TestFramework.h"
 
@@ -371,11 +372,11 @@ TEST(Popup, OpensOverWindowsFromInside)
 	desk.draw = [&]
 	{
 		{
-			const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 100 } });
+			const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 100 }, .padding = Padding::All(12), .gap = 8 });
 			popup = HashId("##Popup", desk.context.GetId("##Combo"));
 			Combo(desk.context, "##Combo", index, Items);
 		}
-		const WindowScope window(desk.context, "B", { .rect = { 90, 145, 300, 200 } });
+		const WindowScope window(desk.context, "B", { .rect = { 90, 145, 300, 200 }, .padding = Padding::All(12), .gap = 8 });
 		behind += Button(desk.context, "Hit", Size::Grow());
 	};
 	desk.Frame();
@@ -391,7 +392,7 @@ TEST(Popup, OpensOverWindowsFromInside)
 
 TEST(Tooltip, AppearsAfterResting)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	bool clicked = false;
 	const auto frame = [&](float _delta)

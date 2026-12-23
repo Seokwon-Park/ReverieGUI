@@ -30,12 +30,12 @@ namespace
 				a = context.GetId("A");
 				b = context.GetId("B");
 				{
-					const WindowScope window(context, "A", { .rect = { 100, 100, 200, 150 } });
+					const WindowScope window(context, "A", { .rect = { 100, 100, 200, 150 }, .padding = Padding::All(12), .gap = 8 });
 					clicksA += Button(context, "Hit", Size::Grow());
 				}
 				if (showB)
 				{
-					const WindowScope window(context, "B", { .rect = { 150, 110, 200, 150 }, .open = &showB });
+					const WindowScope window(context, "B", { .rect = { 150, 110, 200, 150 }, .padding = Padding::All(12), .gap = 8, .open = &showB });
 					clicksB += Button(context, "Hit", Size::Grow());
 				}
 			};
@@ -53,7 +53,7 @@ TEST(Window, LaysOutContents)
 	desk.draw = [&]
 	{
 		window = desk.context.GetId("A");
-		const WindowScope scope(desk.context, "A", { .rect = { 100, 100, 200, 150 } });
+		const WindowScope scope(desk.context, "A", { .rect = { 100, 100, 200, 150 }, .padding = Padding::All(12), .gap = 8 });
 		box = desk.context.GetId("Box");
 		const BoxScope content(desk.context, { .width = Size::Grow(), .height = Size::Grow() }, box);
 	};
@@ -190,7 +190,7 @@ TEST(Window, FixedWindowHasNoResizeBand)
 	{
 		clicks += Button(desk.context, "Back", desk.context.GetDisplayRect());
 		id = desk.context.GetId("A");
-		const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 150 }, .resizable = false });
+		const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 150 }, .padding = Padding::All(12), .gap = 8, .resizable = false });
 	};
 	desk.Frame();
 	desk.Click(302, 180);
@@ -233,7 +233,7 @@ TEST(Window, ClickRightAfterOpeningGoesToNewWindow)
 		}
 		if (open)
 		{
-			const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 150 } });
+			const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 150 }, .padding = Padding::All(12), .gap = 8 });
 			inside += Button(desk.context, "Hit", Size::Grow());
 		}
 	};
@@ -297,7 +297,7 @@ TEST(Window, WheelStaysInFrontWindow)
 		}
 		desk.context.EndLayout();
 
-		const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 150 } });
+		const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 150 }, .padding = Padding::All(12), .gap = 8 });
 		for (int i = 0; i < rows; ++i)
 			const BoxScope row(desk.context, { .height = Size::Fixed(30) });
 	};
@@ -328,7 +328,7 @@ TEST(Window, TabStaysInWindow)
 	{
 		(void)desk.context.FocusBehavior(1);
 		{
-			const WindowScope window(desk.context, "A");
+			const WindowScope window(desk.context, "A", { .padding = Padding::All(12), .gap = 8 });
 			(void)desk.context.FocusBehavior(2);
 			(void)desk.context.FocusBehavior(3);
 		}
@@ -351,7 +351,7 @@ TEST(Window, RectCanBeRestoredAndSurvivesSmallDisplay)
 	TwoWindows desk;
 	Desk fresh;
 	WidgetId id = fresh.context.GetId("A");
-	fresh.draw = [&] { const WindowScope window(fresh.context, "A"); };
+	fresh.draw = [&] { const WindowScope window(fresh.context, "A", { .padding = Padding::All(12), .gap = 8 }); };
 	CHECK(!fresh.context.GetWindowRect(id));
 	fresh.context.SetWindowRect(id, { 500, 400, 250, 180 });    // 열기 전에 정한다
 	fresh.Frame();
@@ -377,7 +377,7 @@ TEST(Window, DrawListAndExplicitWidgetsBelongToWindow)
 	desk.draw = [&]
 	{
 		outside = &desk.context.GetDrawList();
-		const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 150 } });
+		const WindowScope window(desk.context, "A", { .rect = { 100, 100, 200, 150 }, .padding = Padding::All(12), .gap = 8 });
 		inside = &desk.context.GetDrawList();
 		front += Button(desk.context, "Fixed", Rect{ 150, 180, 40, 20 });
 	};

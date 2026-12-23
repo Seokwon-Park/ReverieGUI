@@ -3,6 +3,7 @@
 #include <string>
 
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestContext.h"
 #include "TestFont.h"
 #include "TestFramework.h"
 
@@ -64,7 +65,7 @@ TEST(Utf8, BadBytesDoNotEatFollowingText)
 
 TEST(Font, MetricsAndMeasure)
 {
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(), TestFontSize);
 	REQUIRE(font != nullptr);
 	CHECK(font->GetAscent() == 12.0f);
@@ -82,7 +83,7 @@ TEST(Font, MetricsAndMeasure)
 
 TEST(Font, MissingGlyphUsesQuestionMark)
 {
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(), TestFontSize);
 	REQUIRE(font != nullptr);
 	const Glyph& missing = font->GetGlyph(U'Z');
@@ -93,7 +94,7 @@ TEST(Font, MissingGlyphUsesQuestionMark)
 
 TEST(Font, BrokenFilesAreRejected)
 {
-	Context context;
+	Test::TestContext context;
 	const std::vector<std::uint8_t> file = BuildTestFont();
 	int accepted = 0;
 	for (std::size_t size = 0; size < file.size(); ++size)
@@ -114,7 +115,7 @@ TEST(Font, BrokenFilesAreRejected)
 
 TEST(FontAtlas, OnlyNewGlyphsAreUploaded)
 {
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(), TestFontSize);
 	REQUIRE(font != nullptr);
 
@@ -143,7 +144,7 @@ TEST(FontAtlas, AddsPagesThenStops)
 	for (char32_t i = 0; i < 400; ++i)
 		glyphs.push_back({ 0x4E00 + i, 10, 1, 0, 9, 10 });
 
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(glyphs), 256.0f);    // 글자 하나가 128x160
 	REQUIRE(font != nullptr);
 
@@ -173,7 +174,7 @@ TEST(FontAtlas, AddsPagesThenStops)
 
 TEST(FontAtlas, GlyphBiggerThanPageIsSkipped)
 {
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(), 4096.0f);
 	REQUIRE(font != nullptr);
 	CHECK(font->GetGlyph(U'A').texture == InvalidTexture);
@@ -185,7 +186,7 @@ TEST(FontAtlas, GlyphBiggerThanPageIsSkipped)
 
 TEST(Text, PlacesGlyphsOnBaseline)
 {
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(), TestFontSize);
 	REQUIRE(font != nullptr);
 	const DrawData& data = Frame(context, [&](DrawList& _list) { _list.AddText(*font, { 100, 50 }, White, "A \xEA\xB0\x80\nB"); });
@@ -197,7 +198,7 @@ TEST(Text, PlacesGlyphsOnBaseline)
 
 TEST(Text, AlwaysOnWholePixels)
 {
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(), 13.0f);
 	REQUIRE(font != nullptr);
 	const DrawData& data = Frame(context, [&](DrawList& _list) { _list.AddText(*font, { 10.4f, 20.6f }, White, "ABAB?AB\nBA"); });
@@ -210,7 +211,7 @@ TEST(Text, AlwaysOnWholePixels)
 
 TEST(Text, SharesDrawCallWithShapes)
 {
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(), TestFontSize);
 	REQUIRE(font != nullptr);
 	const DrawData& data = Frame(context, [&](DrawList& _list)
@@ -225,7 +226,7 @@ TEST(Text, SharesDrawCallWithShapes)
 
 TEST(Text, HiddenLinesAreSkipped)
 {
-	Context context;
+	Test::TestContext context;
 	Font* font = context.AddFont(BuildTestFont(), TestFontSize);
 	REQUIRE(font != nullptr);
 	Frame(context, [](DrawList&) {});    // 첫 프레임의 생성 요청을 치운다
@@ -246,7 +247,7 @@ TEST(Text, HiddenLinesAreSkipped)
 
 TEST(ButtonLabel, IsCentered)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	const DrawData& data = Frame(context, [&](DrawList&) { (void)Button(context, "AA", { 20, 20, 100, 30 }); });
 	REQUIRE(data.totalVertices > 8);
@@ -262,7 +263,7 @@ TEST(ButtonLabel, HidesIdPart)
 	CHECK(GetVisiblePart("Count 3###Hit") == "Count 3");
 	CHECK(GetVisiblePart("##Icon").empty());
 
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	const auto countVertices = [&](std::string_view _label)
 	{
@@ -274,7 +275,7 @@ TEST(ButtonLabel, HidesIdPart)
 
 TEST(ButtonLabel, TooLongIsClippedFromTheEnd)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	const DrawData& data = Frame(context, [&](DrawList&) { (void)Button(context, "BAAAAAAAAAAAAAAA", { 20, 20, 60, 30 }); });
 	const auto commands = data.lists[0]->GetCommands();
@@ -286,7 +287,7 @@ TEST(ButtonLabel, TooLongIsClippedFromTheEnd)
 
 TEST(ButtonLabel, WorksWithoutFont)
 {
-	Context context;
+	Test::TestContext context;
 	const DrawData& data = Frame(context, [&](DrawList&) { (void)Button(context, "AA", { 20, 20, 100, 30 }); });
 	CHECK(data.lists.size() == 1);
 }

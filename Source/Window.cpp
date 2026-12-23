@@ -158,7 +158,8 @@ namespace Reverie
 	void WindowScope::AddTitleBar(std::string_view _title, float _height, bool* _open)
 	{
 		const Theme& theme = context.GetTheme();
-		const Color color = context.GetActiveWindow() == id ? theme.titleBarActive : theme.titleBar;
+		const bool active = context.GetActiveWindow() == id;
+		const Color color = active ? theme.titleBarActive : theme.titleBar;
 		const float rounding = std::max(0.0f, theme.rounding - BorderThickness);
 
 		const BoxScope bar(context, { .width = Size::Grow(), .height = Size::Fixed(_height), .gap = theme.gap, .alignY = Align::Center }, titleId);
@@ -171,7 +172,7 @@ namespace Reverie
 		});
 		{
 			const BoxScope title(context, { .width = Size::Grow(), .padding = { theme.paddingX + 4.0f, 0.0f, 0.0f, 0.0f }, .style = { .clip = true } });
-			Text(context, GetVisiblePart(_title));
+			Text(context, GetVisiblePart(_title), active ? theme.text : theme.textDim);
 		}
 		if (_open == nullptr)
 			return;

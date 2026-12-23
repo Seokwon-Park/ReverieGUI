@@ -1,0 +1,20 @@
+#pragma once
+#include "ReverieGUI/Context.h"
+
+namespace Reverie::Test
+{
+	// 테스트는 위젯이 놓인 좌표를 숫자로 적는다. 기본 테마의 여백을 다듬어도 깨지지 않도록 크기를 여기서 고정한다.
+	struct TestContext : Context
+	{
+		TestContext()
+		{
+			Theme& sizes = GetTheme();
+			sizes.rounding = 6.0f;
+			sizes.paddingX = 8.0f;
+			sizes.paddingY = 6.0f;
+			sizes.gap = 8.0f;
+			sizes.labelWidth = 100.0f;
+			sizes.scrollbarWidth = 10.0f;
+		}
+	};
+}

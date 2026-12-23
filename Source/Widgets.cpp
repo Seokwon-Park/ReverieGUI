@@ -20,10 +20,10 @@ namespace Reverie
 	namespace
 	{
 		constexpr int   MaxDecimals = 9;       // float로 뜻이 있는 자릿수
-		constexpr float TrackHeight = 6.0f;
+		constexpr float TrackHeight = 4.0f;
 		constexpr float HandleWidth = 6.0f;
-		constexpr float HandleHeight = 18.0f;
-		constexpr float HandleSlot = 12.0f;    // 손잡이가 차지하는 폭. 양옆 3픽셀은 홈과 떨어져 보이게 비운다
+		constexpr float HandleHeight = 16.0f;
+		constexpr float HandleSlot = 12.0f;    // 손잡이가 차지하는 폭. 손잡이보다 넓어서 잡기 쉽다
 
 		// 홈을 따라 움직이는 손잡이. _id는 홈의 ID이고 _ratio는 지금 손잡이의 위치(0~1)다.
 		// 이번 프레임에 옮겼으면 새 위치를 돌려준다. ButtonBehavior를 먼저 불러야 한다.
@@ -449,7 +449,7 @@ namespace Reverie
 		if (_ratio > 0.0f)
 			Spacer(context, _ratio);
 		{
-			const BoxScope handle(context, { .width = Size::Fixed(thickness), .height = Size::Fixed(_handleLength), .style = { .background = color, .rounding = thickness * 0.5f } });
+			const BoxScope handle(context, { .width = Size::Fixed(thickness), .height = Size::Fixed(_handleLength), .style = { .background = color, .rounding = std::min(theme.rounding, thickness * 0.5f) } });
 		}
 		if (_ratio < 1.0f)
 			Spacer(context, 1.0f - _ratio);
@@ -494,7 +494,7 @@ namespace Reverie
 			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
 			.alignX = Align::Center,
 			.alignY = Align::Center,
-			.style = { .background = GetButtonColor(theme, state), .rounding = theme.rounding, .clip = true },
+			.style = { .background = GetButtonColor(theme, state), .border = theme.border, .rounding = theme.rounding, .clip = true },
 		}, id);
 		Text(_context, GetVisiblePart(_label));
 		return state.clicked;
@@ -516,11 +516,10 @@ namespace Reverie
 			{
 				.width = size,
 				.height = size,
-				.padding = Padding::All(4),
 				.style = { .background = GetFieldColor(theme, state), .border = theme.border, .rounding = std::min(theme.rounding, 4.0f) },
 			});
 			if (_value)
-				const BoxScope mark(_context, { .width = Size::Grow(), .height = Size::Grow(), .style = { .background = theme.accent, .rounding = std::min(theme.rounding, 2.0f) } });
+				_context.SetBoxDrawing([color = theme.text](DrawList& _draw, const Rect& _rect) { DrawCheck(_draw, _rect, color); });
 		}
 		if (const std::string_view visible = GetVisiblePart(_label); !visible.empty())
 			Text(_context, visible);
@@ -553,13 +552,21 @@ namespace Reverie
 			const auto addGroove = [&](float _weight, Color _color)
 			{
 				if (_weight > 0.0f)
-					const BoxScope groove(_context, { .width = Size::Grow(_weight), .height = Size::Fixed(TrackHeight), .style = { .background = _color, .rounding = TrackHeight * 0.5f } });
+					const BoxScope groove(_context, { .width = Size::Grow(_weight), .height = Size::Fixed(TrackHeight), .style = { .background = _color } });
 			};
 			addGroove(ratio, theme.accent);
 			{
 				const BoxScope slot(_context, { .width = Size::Fixed(HandleSlot), .alignX = Align::Center });
-				const Color color = state.held || state.hovered ? theme.text : theme.accent;
-				const BoxScope handle(_context, { .width = Size::Fixed(HandleWidth), .height = Size::Fixed(HandleHeight), .style = { .background = color, .rounding = HandleWidth * 0.5f } });
+				_context.SetBoxDrawing([left = theme.accent, right = GetFieldColor(theme, state)](DrawList& _draw, const Rect& _rect)
+				{
+					// 양쪽 홈을 손잡이 밑까지 잇는다
+					const float y = _rect.y + (_rect.h - TrackHeight) * 0.5f;
+					const float half = _rect.w * 0.5f;
+					_draw.AddRectFilled({ _rect.x, y, half, TrackHeight }, left);
+					_draw.AddRectFilled({ _rect.x + half, y, half, TrackHeight }, right);
+				});
+				const Color color = state.held || state.hovered ? theme.text : theme.textDim;
+				const BoxScope handle(_context, { .width = Size::Fixed(HandleWidth), .height = Size::Fixed(HandleHeight), .style = { .background = color, .rounding = std::min(theme.rounding, HandleWidth * 0.5f) } });
 			}
 			addGroove(1.0f - ratio, GetFieldColor(theme, state));
 		}
@@ -690,6 +697,7 @@ namespace Reverie
 		const ButtonState state = _context.ButtonBehavior(_context.GetId(_label), _rect);
 
 		_context.GetDrawList().AddRectFilled(_rect, GetButtonColor(theme, state), theme.rounding);
+		_context.GetDrawList().AddRect(_rect, theme.border, theme.rounding);
 		if (Font* font = _context.GetDefaultFont())
 			DrawLabel(_context.GetDrawList(), *font, theme, GetVisiblePart(_label), _rect);
 		return state.clicked;

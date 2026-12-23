@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -251,17 +252,17 @@ namespace
 
 TEST(Tabs, PressSelects)
 {
-	TabsDesk desk;                              // 글꼴이 없으면 탭의 폭은 양쪽 여백 16이고 사이는 2다
-	CHECK((desk.Tab(1) == Rect{ 118, 100, 16, 12 }));
-	desk.Press(125, 105);
+	TabsDesk desk;                              // 글꼴이 없으면 탭의 폭은 양쪽 여백 32다
+	CHECK((desk.Tab(1) == Rect{ 132, 100, 32, 12 }));
+	desk.Press(140, 105);
 	CHECK(desk.index == 1 && desk.changes == 1);
 	desk.Release();
 	CHECK(desk.changes == 1);
-	desk.Click(125, 105);
+	desk.Click(140, 105);
 	CHECK(desk.index == 1 && desk.changes == 1);
-	desk.Click(145, 105);
+	desk.Click(170, 105);
 	CHECK(desk.index == 2 && desk.changes == 2);
-	desk.Click(160, 105);                       // 탭이 없는 자리
+	desk.Click(200, 105);                       // 탭이 없는 자리
 	CHECK(desk.index == 2 && desk.changes == 2);
 
 	desk.index = -1;                            // 고른 것이 없어도 된다
@@ -275,17 +276,38 @@ TEST(Tabs, LongTabsShrinkFirst)
 {
 	TabsDesk desk;
 	Font* font = desk.context.AddFont(BuildTestFont(), TestFontSize);
-	const float shortWidth = std::ceil(font->MeasureText("A").x) + 16;
-	const float longWidth = std::ceil(font->MeasureText(TabNames[2]).x) + 16;
+	const float shortWidth = std::ceil(font->MeasureText("A").x) + 32;
+	const float longWidth = std::ceil(font->MeasureText(TabNames[2]).x) + 32;
 	desk.Frame();
 	CHECK(desk.Tab(0).w == shortWidth && desk.Tab(1).w == shortWidth);    // ## 뒤는 폭에 들어가지 않는다
 	CHECK(desk.Tab(2).w == longWidth);
 
-	desk.width = shortWidth * 2 + 4 + longWidth - 50;
+	desk.width = shortWidth * 2 + longWidth - 50;
 	desk.Frame();
 	CHECK(desk.Tab(0).w == shortWidth && desk.Tab(1).w == shortWidth);
 	CHECK(desk.Tab(2).w == longWidth - 50);
-	desk.width = 34;                            // 모두 줄어든다
+	desk.width = 98;                            // 모두 줄어든다
 	desk.Frame();
-	CHECK(desk.Tab(2).Right() <= 100 + 3 * 16 + 4);
+	CHECK(desk.Tab(2).Right() <= 100 + 98);
+}
+
+TEST(Tabs, SelectedTabContinuesIntoPanel)
+{
+	TabsDesk desk;
+	desk.index = 1;
+	desk.Frame();
+	const Theme& theme = desk.context.GetTheme();
+	float left = 1000.0f;
+	float right = 0.0f;
+	bool hasStrip = false;
+	for (const Vertex& vertex : desk.context.GetDrawData().lists[0]->GetVertices())
+	{
+		hasStrip = hasStrip || vertex.color == theme.titleBar;
+		if (vertex.color != theme.panel)
+			continue;
+		left = std::min(left, vertex.position.x);
+		right = std::max(right, vertex.position.x);
+	}
+	CHECK(hasStrip);
+	CHECK(left == desk.Tab(1).x && right == desk.Tab(1).Right());    // 고른 탭만 본문과 같은 색이다
 }

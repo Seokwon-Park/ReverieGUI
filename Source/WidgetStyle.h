@@ -42,7 +42,7 @@ namespace Reverie
 	// 가운데에 그리는 삼각형. Row면 오른쪽, Column이면 아래를 가리킨다. 글꼴에 없을 수 있어서 직접 그린다
 	inline void DrawArrow(DrawList& _draw, const Rect& _rect, Direction _direction, Color _color)
 	{
-		constexpr int Length = 5;
+		constexpr int Length = 4;
 		const bool isRow = _direction == Direction::Row;
 		const float x = std::floor(_rect.x + (_rect.w - (isRow ? Length : 0)) * 0.5f);
 		const float y = std::floor(_rect.y + (_rect.h - (isRow ? 0 : Length)) * 0.5f);
@@ -51,6 +51,20 @@ namespace Reverie
 			const float half = static_cast<float>(Length - i);
 			const float offset = static_cast<float>(i);
 			_draw.AddRectFilled(isRow ? Rect{ x + offset, y - half, 1.0f, half * 2.0f } : Rect{ x - half, y + offset, half * 2.0f, 1.0f }, _color);
+		}
+	}
+
+	// 가운데에 그리는 체크 표시. 폭은 9, 높이는 8이다
+	inline void DrawCheck(DrawList& _draw, const Rect& _rect, Color _color)
+	{
+		constexpr int Width = 9;
+		constexpr int Corner = 3;    // 짧은 획이 끝나고 긴 획이 시작하는 칸
+		const float x = std::floor(_rect.x + (_rect.w - Width) * 0.5f);
+		const float y = std::floor(_rect.y + (_rect.h - 8.0f) * 0.5f);
+		for (int i = 0; i < Width; ++i)
+		{
+			const int fromCorner = i < Corner ? Corner - i : i - Corner;
+			_draw.AddRectFilled({ x + static_cast<float>(i), y + static_cast<float>(5 - fromCorner), 1.0f, 3.0f }, _color);
 		}
 	}
 

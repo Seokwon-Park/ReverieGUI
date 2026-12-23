@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestContext.h"
 #include "TestFont.h"
 #include "TestFramework.h"
 
@@ -66,7 +67,7 @@ namespace
 
 TEST(MouseDelta, AddsUpWithinFrameAndIgnoresEntering)
 {
-	Context context;
+	Test::TestContext context;
 	const auto frame = [&] { Frame(context, [] {}); return context.GetInput().mouseDelta; };
 
 	context.AddMousePosition({ 50, 60 });
@@ -85,7 +86,7 @@ TEST(MouseDelta, AddsUpWithinFrameAndIgnoresEntering)
 
 TEST(Checkbox, TogglesOnceFromBoxOrLabel)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	bool value = false;
 	int changes = 0;
@@ -114,7 +115,7 @@ TEST(Checkbox, TogglesOnceFromBoxOrLabel)
 
 TEST(Slider, FollowsMouseAndStopsAtEnds)
 {
-	Context context;
+	Test::TestContext context;
 	float value = 0.0f;
 	int changes = 0;
 	const auto frame = [&] { Frame(context, [&] { changes += Slider(context, "##S", value, { .min = -100, .max = 100 }); }); };
@@ -136,7 +137,7 @@ TEST(Slider, FollowsMouseAndStopsAtEnds)
 
 TEST(Slider, GrabbingHandleDoesNotJump)
 {
-	Context context;
+	Test::TestContext context;
 	float value = 0.333f;                   // 손잡이 가운데는 106 + 66.6 = 172.6
 	int changes = 0;
 	const auto frame = [&] { Frame(context, [&] { changes += Slider(context, "##S", value); }); };
@@ -152,7 +153,7 @@ TEST(Slider, GrabbingHandleDoesNotJump)
 
 TEST(Slider, MoveAndReleaseInOneFrame)
 {
-	Context context;
+	Test::TestContext context;
 	float value = 0.0f;
 	const auto frame = [&] { Frame(context, [&] { Slider(context, "##S", value); }); };
 
@@ -165,7 +166,7 @@ TEST(Slider, MoveAndReleaseInOneFrame)
 
 TEST(Slider, RoundsToShownDigits)
 {
-	Context context;
+	Test::TestContext context;
 	float value = 0.0f;
 	const auto frame = [&] { Frame(context, [&] { Slider(context, "##S", value, { .max = 10, .decimals = 0 }); }); };
 	Drag(context, { 106, 153 }, frame);     // 47 / 200 * 10 = 2.35
@@ -177,7 +178,7 @@ TEST(Slider, RoundsToShownDigits)
 TEST(Slider, HandleIsDrawnUnderMouse)
 {
 	// 그리는 위치와 입력을 계산하는 위치가 같은 식을 쓰는지 본다
-	Context context;
+	Test::TestContext context;
 	float value = 0.0f;
 	const auto frame = [&] { Frame(context, [&] { Slider(context, "##S", value, { .decimals = 4 }); }); };
 	for (const float x : { 106.0f, 131.0f, 206.0f, 299.0f, 306.0f })
@@ -200,7 +201,7 @@ TEST(Slider, HandleIsDrawnUnderMouse)
 
 TEST(Slider, StrangeValues)
 {
-	Context context;
+	Test::TestContext context;
 	float value = 5.0f;
 	const auto same = [&] { Frame(context, [&] { Slider(context, "##S", value, { .min = 5, .max = 5 }); }); };
 	Drag(context, { 206, 250 }, same);
@@ -220,7 +221,7 @@ TEST(Slider, StrangeValues)
 
 TEST(DragFloat, MovesBySpeedAndOnlyWhenDragged)
 {
-	Context context;
+	Test::TestContext context;
 	float value = 1.234f;
 	int changes = 0;
 	const auto frame = [&] { Frame(context, [&] { changes += DragFloat(context, "##D", value, { .speed = 0.5f }); }); };
@@ -252,7 +253,7 @@ TEST(DragFloat, MovesBySpeedAndOnlyWhenDragged)
 TEST(DragFloat, SmallStepsAreNotLost)
 {
 	// 1픽셀은 0.001이라 보이는 자릿수보다 작고, 백만 근처의 float 간격(0.0625)보다도 작다
-	Context context;
+	Test::TestContext context;
 	for (const float start : { 0.0f, 1000000.0f })
 	{
 		float value = start;
@@ -270,7 +271,7 @@ TEST(DragFloat, SmallStepsAreNotLost)
 
 TEST(DragFloat, TurnsBackImmediatelyAtLimit)
 {
-	Context context;
+	Test::TestContext context;
 	float value = 0.0f;
 	const auto frame = [&] { Frame(context, [&] { DragFloat(context, "##D", value, { .speed = 1, .min = -5, .max = 5 }); }); };
 	Drag(context, { 150, 400 }, frame);
@@ -282,7 +283,7 @@ TEST(DragFloat, TurnsBackImmediatelyAtLimit)
 
 TEST(DragFloat, KeepsValueChangedByApp)
 {
-	Context context;
+	Test::TestContext context;
 	float value = 0.0f;
 	const auto frame = [&] { Frame(context, [&] { DragFloat(context, "##D", value, { .speed = 1 }); }); };
 	Drag(context, { 150, 160 }, frame);
@@ -297,7 +298,7 @@ TEST(DragFloat, KeepsValueChangedByApp)
 
 TEST(DragFloat, StartsFreshEachTime)
 {
-	Context context;
+	Test::TestContext context;
 	float a = 100.0f;
 	float b = 0.0f;
 	const auto frame = [&]
@@ -323,7 +324,7 @@ namespace
 	// 칸 두 개. A는 x = 100 ~ 206, B는 206 ~ 312
 	struct NumberFields
 	{
-		Context       context;
+		Test::TestContext       context;
 		float         a = 1.234f;
 		float         b = 5.0f;
 		int           changes = 0;
@@ -515,7 +516,7 @@ TEST(DragFloatInput, ShakyDoubleClickDoesNotChangeValue)
 
 TEST(DragFloatInput, FieldKeepsItsPlaceWhileEditing)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	float value = 1;
 	WidgetId id = InvalidWidgetId;
@@ -533,7 +534,7 @@ TEST(DragFloat, NumbersNeverShowNegativeZero)
 	// 부호가 붙으면 글자 하나만큼 정점이 늘어난다. 칸을 넘은 글자는 그리지 않으므로 글자를 작게 한다.
 	const auto count = [](float _value)
 	{
-		Context context;
+		Test::TestContext context;
 		context.AddFont(BuildTestFont(), TestFontSize * 0.5f);
 		Frame(context, [&] { DragFloat(context, "##D", _value); });
 		return context.GetDrawData().totalVertices;
@@ -547,7 +548,7 @@ TEST(DragFloat, NumbersNeverShowNegativeZero)
 
 TEST(WidgetLayout, FieldsLineUp)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	float values[5] = { 0, 0, 0, 12345, -1 };
 	WidgetId ids[5] = {};
@@ -569,9 +570,41 @@ TEST(WidgetLayout, FieldsLineUp)
 		CHECK((RectOf(context, ids[i]) == Rect{ 100.0f + 72.0f * static_cast<float>(i - 2), 156, 68, 28 }));
 }
 
+TEST(Checkbox, MarkIsInsideBox)
+{
+	Test::TestContext context;
+	context.GetTheme().paddingY = 10.0f;    // 줄이 16칸 상자보다 높아야 상자가 가운데에 온다
+	bool value = false;
+	const auto frame = [&] { Frame(context, [&] { Checkbox(context, "##C", value); }); };
+	const auto getMark = [&]
+	{
+		Rect bounds;
+		for (const Vertex& vertex : context.GetDrawData().lists[0]->GetVertices())
+		{
+			if (vertex.color != context.GetTheme().text)
+				continue;
+			const Vec2 point = { vertex.position.x, vertex.position.y };
+			if (bounds.w == 0.0f && bounds.h == 0.0f && bounds.x == 0.0f)
+				bounds = { point.x, point.y, 0.0f, 0.0f };
+			const float right = std::max(bounds.Right(), point.x);
+			const float bottom = std::max(bounds.Bottom(), point.y);
+			bounds.x = std::min(bounds.x, point.x);
+			bounds.y = std::min(bounds.y, point.y);
+			bounds.w = right - bounds.x;
+			bounds.h = bottom - bounds.y;
+		}
+		return bounds;
+	};
+	frame();
+	CHECK(getMark().w == 0.0f);
+	value = true;
+	frame();
+	CHECK((getMark() == Rect{ 103, 106, 9, 8 }));    // (100, 102)에 있는 상자의 가운데
+}
+
 TEST(Theme, ChangesWidgetColors)
 {
-	Context context;
+	Test::TestContext context;
 	constexpr Color Custom = Color::FromBytes(1, 2, 3);
 	context.GetTheme().control = Custom;
 	Frame(context, [&] { (void)Button(context, "Button", Size::Fixed(50)); });

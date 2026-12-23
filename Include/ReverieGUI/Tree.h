@@ -52,8 +52,8 @@ namespace Reverie
 	struct SectionDesc
 	{
 		bool    defaultOpen = true;
-		Padding padding = Padding::Symmetric(8.0f, 8.0f);    // 내용의 둘레
-		float   gap = 8.0f;
+		Padding padding = Padding::Symmetric(6.0f, 4.0f);    // 내용의 둘레
+		float   gap = 4.0f;
 	};
 
 	// 제목을 누르면 접히는 구역. 펼쳐져 있으면 true이고 그 안의 위젯은 제목 아래에 세로로 놓인다.

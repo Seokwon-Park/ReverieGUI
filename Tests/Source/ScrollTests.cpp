@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestContext.h"
 #include "TestFont.h"
 #include "TestFramework.h"
 
@@ -17,7 +18,7 @@ namespace
 	// 글꼴이 없으면 휠 한 칸은 60픽셀이다.
 	struct List
 	{
-		Context    context;
+		Test::TestContext    context;
 		int        count = 20;
 		ScrollDesc desc = { .height = Size::Fixed(100) };
 		WidgetId   area = InvalidWidgetId;
@@ -167,7 +168,7 @@ TEST(Scroll, HiddenRowsAreNotDrawnOrClickable)
 
 TEST(Scroll, HiddenBoxDrawingIsSkipped)
 {
-	Context context;
+	Test::TestContext context;
 	int drawn = 0;
 	const auto frame = [&]
 	{
@@ -195,7 +196,7 @@ TEST(Scroll, HiddenBoxDrawingIsSkipped)
 
 TEST(Scroll, ButtonsWorkWhereTheyAreShown)
 {
-	Context context;
+	Test::TestContext context;
 	int clicked = -1;
 	const auto frame = [&]
 	{
@@ -226,7 +227,7 @@ TEST(Scroll, ButtonsWorkWhereTheyAreShown)
 TEST(Scroll, PressIsNotStarvedByMovingContent)
 {
 	// 매 프레임 늘어나는 로그 옆의 버튼도 눌려야 한다
-	Context context;
+	Test::TestContext context;
 	int rows = 1;
 	int clicks = 0;
 	const auto frame = [&]
@@ -258,7 +259,7 @@ TEST(Scroll, PressIsNotStarvedByMovingContent)
 
 TEST(Scroll, InnerAreaTakesWheelFirst)
 {
-	Context context;
+	Test::TestContext context;
 	WidgetId outer = InvalidWidgetId;
 	WidgetId inner = InvalidWidgetId;
 	int innerRows = 10;
@@ -373,7 +374,7 @@ TEST(Scroll, SetScrollIsClampedAndRemembered)
 
 TEST(Scroll, TabRevealsFocusedField)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddFont(BuildTestFont(), TestFontSize);
 	std::vector<std::string> texts(10);
 	std::vector<WidgetId> ids(10);

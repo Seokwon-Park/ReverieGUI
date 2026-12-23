@@ -1,6 +1,5 @@
 #include "ReverieGUI/Tabs.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -12,9 +11,8 @@ namespace Reverie
 {
 	bool Tabs(Context& _context, std::string_view _label, int& _index, std::span<const std::string_view> _names, const TabsDesc& _desc)
 	{
-		constexpr float MarkHeight = 2.0f;
-
 		const Theme& theme = _context.GetTheme();
+		const float tabPadding = theme.paddingX * 2.0f;
 		const int count = static_cast<int>(_names.size());
 		const int before = _index;
 		int highlighted = -1;
@@ -32,31 +30,26 @@ namespace Reverie
 		}
 
 		{
-			const BoxScope bar(_context, { .width = _desc.width, .direction = Direction::Column });
+			// 어두운 띠 위에서 고른 탭만 본문과 같은 색이라 아래의 내용과 이어져 보인다
+			const BoxScope row(_context, { .width = _desc.width, .style = { .background = theme.titleBar } });
+			for (int i = 0; i < count; ++i)
 			{
-				const BoxScope row(_context, { .width = Size::Grow(), .gap = 2.0f });
-				for (int i = 0; i < count; ++i)
-				{
-					const std::string_view name = GetVisiblePart(_names[static_cast<std::size_t>(i)]);
-					Font* font = _context.GetDefaultFont();
-					const float width = std::ceil(font != nullptr ? font->MeasureText(name).x : 0.0f) + theme.paddingX * 2.0f;
-					const bool selected = i == _index;
+				const std::string_view name = GetVisiblePart(_names[static_cast<std::size_t>(i)]);
+				Font* font = _context.GetDefaultFont();
+				const float width = std::ceil(font != nullptr ? font->MeasureText(name).x : 0.0f) + tabPadding * 2.0f;
+				const bool selected = i == _index;
 
-					// 제목의 폭까지만 커지고, 모자라면 함께 줄어든다
-					const BoxScope tab(_context,
-					{
-						.width = Size::Grow(1.0f, 0.0f, width),
-						.height = Size::Fixed(GetControlHeight(_context)),
-						.padding = Padding::Symmetric(theme.paddingX, 0.0f),
-						.alignY = Align::Center,
-						.style = { .background = i == highlighted && !selected ? theme.controlHovered : Transparent, .rounding = std::min(theme.rounding, 4.0f), .clip = true },
-					}, _context.GetId(static_cast<std::uint64_t>(i)));
-					if (selected)
-						_context.SetBoxDrawing([color = theme.accent](DrawList& _draw, const Rect& _rect) { _draw.AddRectFilled({ _rect.x, _rect.Bottom() - MarkHeight, _rect.w, MarkHeight }, color); });
-					Text(_context, name, selected || i == highlighted ? theme.text : theme.textDim);
-				}
+				// 제목의 폭까지만 커지고, 모자라면 함께 줄어든다
+				const BoxScope tab(_context,
+				{
+					.width = Size::Grow(1.0f, 0.0f, width),
+					.height = Size::Fixed(GetControlHeight(_context)),
+					.padding = Padding::Symmetric(tabPadding, 0.0f),
+					.alignY = Align::Center,
+					.style = { .background = selected ? theme.panel : Transparent, .clip = true },
+				}, _context.GetId(static_cast<std::uint64_t>(i)));
+				Text(_context, name, selected || i == highlighted ? theme.text : theme.textDim);
 			}
-			const BoxScope line(_context, { .width = Size::Grow(), .height = Size::Fixed(1.0f), .style = { .background = theme.border } });
 		}
 		_context.PopId();
 		return _index != before;

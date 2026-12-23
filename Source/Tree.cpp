@@ -45,7 +45,7 @@ namespace Reverie
 
 		{
 			const Padding padding = GetRowPadding(theme);
-			const Color background = _desc.selected ? theme.selection : state.hovered || state.held ? theme.controlHovered : Transparent;
+			const Color background = _desc.selected ? theme.selection : state.hovered || state.held ? theme.rowHovered : Transparent;
 			const BoxScope row(context,
 			{
 				.width = Size::Grow(),
@@ -100,7 +100,7 @@ namespace Reverie
 				.padding = Padding::Symmetric(theme.paddingX * 0.5f, 0.0f),
 				.gap = theme.gap * 0.5f,
 				.alignY = Align::Center,
-				.style = { .background = GetButtonColor(theme, state), .rounding = theme.rounding, .clip = true },
+				.style = { .background = state.hovered || state.held ? theme.rowHovered : theme.header, .clip = true },
 			}, id);
 			AddArrow(context, open, theme.text);
 			Text(context, GetVisiblePart(_label));

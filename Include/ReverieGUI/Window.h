@@ -13,8 +13,8 @@ namespace Reverie
 	{
 		Rect    rect = { 60, 60, 320, 240 };    // 처음 열 때의 위치와 크기. 그 뒤로는 사용자가 정한다
 		Vec2    minSize = { 160, 100 };
-		Padding padding = Padding::All(12);
-		float   gap = 8.0f;                     // 위젯 사이 간격
+		Padding padding = Padding::All(8);
+		float   gap = 4.0f;                     // 위젯 사이 간격
 		bool*   open = nullptr;                 // 주면 닫기 버튼이 생기고, 누르면 false가 된다
 		bool    resizable = true;
 	};

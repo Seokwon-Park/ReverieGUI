@@ -1,4 +1,5 @@
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestContext.h"
 #include "TestFramework.h"
 
 using namespace Reverie;
@@ -30,7 +31,7 @@ namespace
 
 TEST(Button, ClickIsReportedOnce)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	Frame(context);
 	CHECK(Frame(context).hovered);
@@ -49,7 +50,7 @@ TEST(Button, ClickIsReportedOnce)
 TEST(Button, AllEventsInOneFrameStillClick)
 {
 	// 느린 프레임에서는 이동, 누름, 뗌이 한꺼번에 쌓인다. 하나도 잃으면 안 된다.
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	context.AddMouseButton(MouseButton::Left, true);
 	context.AddMouseButton(MouseButton::Left, false);
@@ -58,7 +59,7 @@ TEST(Button, AllEventsInOneFrameStillClick)
 
 TEST(Button, QueuedDoubleClickGivesTwoClicks)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	for (int i = 0; i < 2; ++i)
 	{
@@ -71,7 +72,7 @@ TEST(Button, QueuedDoubleClickGivesTwoClicks)
 TEST(Button, PressUsesPositionAtPressTime)
 {
 	// 누른 직후 빠르게 밖으로 나가 뗐다. 누른 곳은 버튼이지만 뗀 곳이 밖이라 클릭이 아니다.
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	context.AddMouseButton(MouseButton::Left, true);
 	context.AddMousePosition(Outside);
@@ -90,7 +91,7 @@ TEST(Button, PressUsesPositionAtPressTime)
 
 TEST(Button, LeavingWhileHeldKeepsHoldAndReturningClicks)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	Frame(context);
 	context.AddMouseButton(MouseButton::Left, true);
@@ -111,7 +112,7 @@ TEST(Button, LeavingWhileHeldKeepsHoldAndReturningClicks)
 
 TEST(Button, DragFromOutsideDoesNothing)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Outside);
 	Frame(context);
 	context.AddMouseButton(MouseButton::Left, true);
@@ -127,7 +128,7 @@ TEST(Button, DragFromOutsideDoesNothing)
 
 TEST(Button, CancelIsNotAClick)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	Frame(context);
 	context.AddMouseButton(MouseButton::Left, true);
@@ -141,7 +142,7 @@ TEST(Button, CancelIsNotAClick)
 
 TEST(Button, OtherButtonsAreIgnored)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	Frame(context);
 	context.AddMouseButton(MouseButton::Right, true);
@@ -152,7 +153,7 @@ TEST(Button, OtherButtonsAreIgnored)
 
 TEST(Button, OnlyTopmostOfOverlappingWidgetsReacts)
 {
-	Context context;
+	Test::TestContext context;
 	int lowerClicks = 0;
 	int upperClicks = 0;
 	bool bothHovered = false;
@@ -178,7 +179,7 @@ TEST(Button, OnlyTopmostOfOverlappingWidgetsReacts)
 
 TEST(Button, ClippedPartIsNotClickable)
 {
-	Context context;
+	Test::TestContext context;
 	int clicks = 0;
 	const auto run = [&](Vec2 _position)
 	{
@@ -202,7 +203,7 @@ TEST(Button, ClippedPartIsNotClickable)
 
 TEST(Button, DisappearingWhileHeldReleasesIt)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	Frame(context);
 	context.AddMouseButton(MouseButton::Left, true);
@@ -220,7 +221,7 @@ TEST(Button, DisappearingWhileHeldReleasesIt)
 
 TEST(Button, MouseLeaveClearsHover)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	Frame(context);
 	CHECK(Frame(context).hovered);
@@ -231,7 +232,7 @@ TEST(Button, MouseLeaveClearsHover)
 
 TEST(Button, WidgetDrawsAndReturnsClick)
 {
-	Context context;
+	Test::TestContext context;
 	context.AddMousePosition(Inside);
 	context.AddMouseButton(MouseButton::Left, true);
 	context.AddMouseButton(MouseButton::Left, false);
@@ -255,7 +256,7 @@ TEST(Button, WidgetDrawsAndReturnsClick)
 
 TEST(WidgetId, LabelRules)
 {
-	Context context;
+	Test::TestContext context;
 	CHECK(context.GetId("Save") == context.GetId("Save"));
 	CHECK(context.GetId("Save") != context.GetId("Save##Menu"));
 	CHECK(context.GetId("Count 1###Counter") == context.GetId("Count 2###Counter"));
@@ -264,7 +265,7 @@ TEST(WidgetId, LabelRules)
 
 TEST(WidgetId, ScopesSeparateSameLabels)
 {
-	Context context;
+	Test::TestContext context;
 	context.BeginFrame(0.0f, Screen);
 	const WidgetId root = context.GetId("X");
 	context.PushId("Position");

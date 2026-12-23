@@ -8,34 +8,38 @@ namespace Reverie
 	//   context.GetTheme().accent = Color::FromBytes(90, 200, 130);
 	struct Theme
 	{
-		// 앱이 만드는 상자용
-		Color background = Color::FromBytes(23, 26, 33);
-		Color panel = Color::FromBytes(38, 41, 52);
-		Color border = Color::FromBytes(70, 76, 96);
+		// 회색에는 색을 섞지 않고, 강조색은 고른 것과 입력 중인 것에만 쓴다. 작업하는 내용보다 UI가 튀지 않게 하려는 것이다.
 
-		Color textDim = Color::FromBytes(160, 167, 184);         // 빈 칸의 안내 글자
-		Color text = Color::FromBytes(235, 238, 245);
-		Color accent = Color::FromBytes(112, 130, 240);           // 켜짐, 채워진 부분, 손잡이, 포커스
-		Color selection = Color::FromBytes(62, 78, 160);          // 고른 글자의 배경
+		// 앱이 만드는 상자용
+		Color background = Color::FromBytes(28, 28, 28);
+		Color panel = Color::FromBytes(54, 54, 54);
+		Color border = Color::FromBytes(31, 31, 31);              // 면보다 어두워서 칸이 파인 것처럼 보인다
+
+		Color textDim = Color::FromBytes(158, 158, 158);         // 빈 칸의 안내 글자, 누르지 않은 창의 제목
+		Color text = Color::FromBytes(214, 214, 214);
+		Color accent = Color::FromBytes(94, 142, 196);            // 채워진 부분, 포커스
+		Color selection = Color::FromBytes(56, 92, 134);          // 고른 줄과 고른 글자의 배경
+		Color rowHovered = Color::FromBytes(72, 72, 72);          // 목록에서 마우스 아래의 줄
 
 		// 누르는 위젯
-		Color control = Color::FromBytes(70, 76, 96);
-		Color controlHovered = Color::FromBytes(92, 100, 128);
-		Color controlHeld = Color::FromBytes(112, 130, 240);
+		Color control = Color::FromBytes(82, 82, 82);
+		Color controlHovered = Color::FromBytes(98, 98, 98);
+		Color controlHeld = Color::FromBytes(66, 66, 66);
 
 		// 값을 담는 칸
-		Color field = Color::FromBytes(26, 28, 36);
-		Color fieldHovered = Color::FromBytes(50, 54, 69);
-		Color fieldHeld = Color::FromBytes(62, 68, 92);
+		Color field = Color::FromBytes(40, 40, 40);
+		Color fieldHovered = Color::FromBytes(46, 46, 46);
+		Color fieldHeld = Color::FromBytes(34, 34, 34);
 
-		// 창의 제목 줄
-		Color titleBar = Color::FromBytes(46, 50, 64);
-		Color titleBarActive = Color::FromBytes(58, 66, 104);     // 마지막으로 누른 창
+		// 창의 제목 줄과 접는 구역의 제목
+		Color titleBar = Color::FromBytes(42, 42, 42);            // 탭이 놓이는 띠도 이 색이다
+		Color titleBarActive = Color::FromBytes(68, 68, 68);      // 마지막으로 누른 창
+		Color header = Color::FromBytes(66, 66, 66);
 
-		float rounding = 6.0f;
-		float paddingX = 8.0f;       // 위젯 테두리와 글자 사이
-		float paddingY = 6.0f;
-		float gap = 8.0f;            // 위젯 안의 라벨과 칸 사이
+		float rounding = 2.0f;
+		float paddingX = 6.0f;       // 위젯 테두리와 글자 사이
+		float paddingY = 3.0f;
+		float gap = 6.0f;            // 위젯 안의 라벨과 칸 사이
 		float labelWidth = 100.0f;   // [라벨 | 칸]으로 그리는 위젯의 라벨 폭. 같아서 칸이 세로로 맞는다
 
 		float scrollbarWidth = 10.0f;
@@ -44,21 +48,23 @@ namespace Reverie
 		[[nodiscard]] static constexpr Theme Light()
 		{
 			Theme theme;
-			theme.background = Color::FromBytes(226, 229, 236);
-			theme.panel = Color::FromBytes(247, 248, 251);
-			theme.border = Color::FromBytes(184, 190, 204);
-			theme.textDim = Color::FromBytes(96, 103, 120);
-			theme.text = Color::FromBytes(30, 34, 44);
-			theme.accent = Color::FromBytes(72, 92, 214);
-			theme.selection = Color::FromBytes(176, 192, 248);
-			theme.control = Color::FromBytes(214, 219, 230);
-			theme.controlHovered = Color::FromBytes(198, 205, 222);
-			theme.controlHeld = Color::FromBytes(164, 177, 240);
-			theme.field = Color::FromBytes(226, 229, 236);
-			theme.fieldHovered = Color::FromBytes(212, 217, 228);
-			theme.fieldHeld = Color::FromBytes(196, 204, 230);
-			theme.titleBar = Color::FromBytes(232, 235, 242);
-			theme.titleBarActive = Color::FromBytes(200, 209, 244);
+			theme.background = Color::FromBytes(176, 176, 176);
+			theme.panel = Color::FromBytes(204, 204, 204);
+			theme.border = Color::FromBytes(146, 146, 146);
+			theme.textDim = Color::FromBytes(76, 76, 76);
+			theme.text = Color::FromBytes(24, 24, 24);
+			theme.accent = Color::FromBytes(52, 112, 176);
+			theme.selection = Color::FromBytes(150, 186, 224);
+			theme.rowHovered = Color::FromBytes(220, 220, 220);
+			theme.control = Color::FromBytes(226, 226, 226);
+			theme.controlHovered = Color::FromBytes(240, 240, 240);
+			theme.controlHeld = Color::FromBytes(182, 182, 182);
+			theme.field = Color::FromBytes(238, 238, 238);
+			theme.fieldHovered = Color::FromBytes(246, 246, 246);
+			theme.fieldHeld = Color::FromBytes(230, 230, 230);
+			theme.titleBar = Color::FromBytes(188, 188, 188);
+			theme.titleBarActive = Color::FromBytes(218, 218, 218);
+			theme.header = Color::FromBytes(216, 216, 216);
 			return theme;
 		}
 	};

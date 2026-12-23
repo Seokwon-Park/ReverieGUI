@@ -77,7 +77,7 @@ namespace Reverie
 		const WidgetId id = _context.GetId(_label);
 		const ButtonState state = _context.ButtonBehavior(id);
 
-		const Color background = state.hovered || state.held ? theme.controlHovered : _selected ? theme.selection : Transparent;
+		const Color background = state.hovered || state.held ? theme.rowHovered : _selected ? theme.selection : Transparent;
 		const BoxScope row(_context,
 		{
 			.width = Size::Grow(),
@@ -91,7 +91,7 @@ namespace Reverie
 
 	bool MenuItem(Context& _context, std::string_view _label, const MenuItemDesc& _desc)
 	{
-		constexpr float CheckSize = 8.0f;
+		constexpr float CheckSize = 9.0f;
 
 		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
@@ -106,7 +106,7 @@ namespace Reverie
 			.padding = GetRowPadding(theme),
 			.gap = theme.gap,
 			.alignY = Align::Center,
-			.style = { .background = state.hovered || state.held ? theme.controlHovered : Transparent, .rounding = std::min(theme.rounding, 4.0f) },
+			.style = { .background = state.hovered || state.held ? theme.rowHovered : Transparent, .rounding = std::min(theme.rounding, 4.0f) },
 		}, id);
 		{
 			// 체크가 없어도 자리를 비워 두어야 글자가 세로로 맞는다
@@ -114,8 +114,9 @@ namespace Reverie
 			{
 				.width = Size::Fixed(CheckSize),
 				.height = Size::Fixed(CheckSize),
-				.style = { .background = _desc.checked ? theme.accent : Transparent, .rounding = std::min(theme.rounding, 2.0f) },
 			});
+			if (_desc.checked)
+				_context.SetBoxDrawing([color = theme.text](DrawList& _draw, const Rect& _rect) { DrawCheck(_draw, _rect, color); });
 		}
 		Text(_context, GetVisiblePart(_label), _desc.enabled ? theme.text : theme.textDim);
 		if (!_desc.shortcut.empty())

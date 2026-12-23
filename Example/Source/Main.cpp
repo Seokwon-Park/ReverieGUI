@@ -251,7 +251,7 @@ namespace
 		int   count = 0;
 		int   lampColor = 0;
 		float brightness = 80.0f;
-		float rounding = 6.0f;
+		float rounding = 2.0f;
 		float position[3] = {};
 		std::string name = "램프";
 		std::string memo;
@@ -302,13 +302,13 @@ namespace
 		Tabs(_context, "Views", _state.sceneTab, TabNames);
 		if (_state.sceneTab == 0)
 		{
-			const ScrollScope list(_context, "Tree", { .padding = Padding::All(4), .style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding } });
+			const ScrollScope list(_context, "Tree", { .padding = Padding::All(1), .style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding } });
 			DrawSceneTree(_context, _state, -1);
 			return;
 		}
 
 		SceneItem& item = _state.scene[static_cast<std::size_t>(_state.selected)];
-		const ScrollScope list(_context, "Properties", { .gap = 6 });
+		const ScrollScope list(_context, "Properties", { .gap = theme.gap });
 		InputText(_context, "이름", item.name);
 		if (const SectionScope section(_context, "위치"); section)
 		{
@@ -326,7 +326,7 @@ namespace
 
 		constexpr std::array<std::string_view, 4> LampNames = { "전구색", "주광색", "파란색", "분홍색" };
 		constexpr std::array<Color, 4> LampColors = { Color::FromBytes(255, 200, 90), Color::FromBytes(235, 242, 255), Color::FromBytes(90, 160, 255), Color::FromBytes(255, 130, 180) };
-		constexpr Color Bar = Color::FromBytes(90, 200, 130);
+		constexpr Color Bar = Color::FromBytes(104, 146, 92);
 		constexpr int   MaxCount = 10;
 
 		const auto addLog = [&](std::string_view _text) { _state.log.push_back(std::to_string(_state.log.size() + 1) + ". " + std::string(_text)); };
@@ -341,7 +341,7 @@ namespace
 		_context.EndLayout();
 
 		{
-			const WindowScope window(_context, "램프", { .rect = { 16, 12, 480, 520 }, .minSize = { 340, 160 }, .padding = Padding::All(20), .gap = 12 });
+			const WindowScope window(_context, "램프", { .rect = { 16, 12, 480, 330 }, .minSize = { 340, 160 } });
 
 			{
 				const BoxScope row(_context, { .width = Size::Grow(), .gap = 12, .alignY = Align::Center });
@@ -351,14 +351,13 @@ namespace
 				{
 					const BoxScope lamp(_context,
 					{
-						.width = Size::Fixed(28),
-						.height = Size::Fixed(28),
+						.width = Size::Fixed(22),
+						.height = Size::Fixed(22),
 						.style =
 						{
 							.background = _state.lampOn ? Mix(theme.panel, LampColors[static_cast<std::size_t>(_state.lampColor)], _state.brightness / 100.0f) : Transparent,
 							.border = theme.border,
-							.borderThickness = 2,
-							.rounding = 14,
+							.rounding = 11,
 						},
 					});
 				}
@@ -390,7 +389,7 @@ namespace
 			}
 
 			{
-				const BoxScope row(_context, { .width = Size::Grow(), .gap = 8 });
+				const BoxScope row(_context, { .width = Size::Grow(), .gap = theme.gap });
 				if (Button(_context, "추가", Size::Grow()))
 				{
 					_state.count = std::min(_state.count + 1, MaxCount);
@@ -406,9 +405,9 @@ namespace
 				Tooltip(_context, "초록 막대를 모두 지웁니다. 기록은 남습니다.");
 			}
 			{
-				const BoxScope bars(_context, { .width = Size::Grow(), .height = Size::Fixed(24), .gap = 6 });
+				const BoxScope bars(_context, { .width = Size::Grow(), .height = Size::Fixed(16), .gap = 2 });
 				for (int i = 0; i < _state.count; ++i)
-					const BoxScope bar(_context, { .width = Size::Grow(1, 0, 24), .height = Size::Grow(), .style = { .background = Bar, .rounding = 3 } });
+					const BoxScope bar(_context, { .width = Size::Grow(1, 0, 24), .height = Size::Grow(), .style = { .background = Bar } });
 			}
 			TextWrapped(_context, "이름을 바꾸면 위의 버튼도 바뀝니다. 위치 칸은 좌우로 끌거나 더블클릭해 숫자를 치면 바뀝니다.", theme.textDim);
 		}
@@ -417,7 +416,7 @@ namespace
 
 		if (_state.showLog)
 		{
-			const WindowScope window(_context, "기록 (" + std::to_string(_state.log.size()) + ")###Log", { .rect = { 510, 354, 420, 178 }, .open = &_state.showLog });
+			const WindowScope window(_context, "기록 (" + std::to_string(_state.log.size()) + ")###Log", { .rect = { 16, 356, 914, 150 }, .open = &_state.showLog });
 			// 목록을 우클릭하면 메뉴가 열린다
 			if (_context.IsRightClicked(_context.GetId("List")))
 				_context.OpenPopup(_context.GetId("Menu"));
@@ -466,7 +465,7 @@ int main()
 		return 1;
 	}
 
-	if (context.AddFont(ReadSystemFont(), 20.0f) == nullptr)
+	if (context.AddFont(ReadSystemFont(), 18.0f) == nullptr)
 		std::printf("맑은 고딕을 읽지 못해 글자 없이 실행한다\n");
 
 	window.Show();

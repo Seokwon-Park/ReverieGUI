@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestContext.h"
 #include "TestFont.h"
 #include "TestFramework.h"
 
@@ -21,7 +22,7 @@ namespace
 	// 글자 폭은 A 10, B 8, 가 16, 공백 5다.
 	struct Field
 	{
-		Context         context;
+		Test::TestContext         context;
 		std::string     text;
 		InputTextDesc   desc;
 		InputTextResult last;
@@ -368,7 +369,7 @@ TEST(InputText, TextAfterEnterWaitsForNextFocus)
 
 TEST(InputText, ClickMovesFocusAndTypingGoesToRightField)
 {
-	Context context;
+	Test::TestContext context;
 	std::string a;
 	std::string b;
 	bool showB = true;
@@ -611,7 +612,7 @@ TEST(InputText, HintIsShownOnlyWhenEmpty)
 
 TEST(Layout, BoxDrawingRunsBetweenBackgroundAndChildren)
 {
-	Context context;
+	Test::TestContext context;
 	Rect drawn;
 	context.BeginFrame(0.0f, { 800, 600 });
 	context.BeginLayout("Test", { 10, 10, 100, 100 }, { .padding = Padding::All(5) });

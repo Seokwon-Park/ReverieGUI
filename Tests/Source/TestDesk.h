@@ -2,13 +2,14 @@
 #include <functional>
 
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestContext.h"
 
 namespace Reverie::Test
 {
 	// 화면 전체를 다시 그리는 함수 하나를 두고 마우스를 흉내 낸다. 글꼴은 없다.
 	struct Desk
 	{
-		Context               context;
+		TestContext           context;
 		Vec2                  display = { 800, 600 };
 		std::function<void()> draw;
 
