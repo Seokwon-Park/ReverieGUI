@@ -1,5 +1,6 @@
 #pragma once
 #include <any>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -247,6 +248,7 @@ namespace Reverie
 		friend class MenuBarScope;
 		friend class MenuScope;
 		friend bool MenuItem(Context& _context, std::string_view _label, const MenuItemDesc& _desc);
+		friend bool ColorEdit(Context& _context, std::string_view _label, std::span<float, 3> _rgb, Size _width);
 		friend void Tooltip(Context& _context, std::string_view _text);
 		friend void DockSpace(Context& _context);
 
@@ -394,6 +396,18 @@ namespace Reverie
 		};
 		std::unordered_map<WidgetId, ScrollState> scrolls;
 		std::unordered_map<WidgetId, bool>        expanded;
+
+		// 마지막으로 연 색 고르기 상자. 회색이나 검은색을 지나도 고르던 색상과 채도를 잃지 않게 한다
+		struct PickedColor
+		{
+			WidgetId             id = InvalidWidgetId;
+			std::array<float, 3> rgb = {};
+			float                hue = 0.0f;
+			float                saturation = 0.0f;
+			float                value = 0.0f;
+		};
+		PickedColor pickedColor;
+
 		int                                       treeDepth = 0;          // 지금 층에서 열려 있는 TreeScope의 수
 		bool                                      contentMoved = false;   // 지난 프레임에 스크롤이나 창이 움직여서 hoveredId가 낡았다
 		bool                                      pressWaited = false;    // 그 때문에 누름을 한 번 미뤘다

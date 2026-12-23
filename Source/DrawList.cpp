@@ -7,6 +7,7 @@
 
 #include "ReverieGUI/Core.h"
 #include "ReverieGUI/Font.h"
+#include "ReverieGUI/Layout.h"
 #include "ReverieGUI/Utf8.h"
 
 namespace Reverie
@@ -131,6 +132,17 @@ namespace Reverie
 			const Index next = base + (i + 1) % count * 2;
 			AddIndices(white.texture, { current, next, next + 1, current, next + 1, current + 1 });
 		}
+	}
+
+	void DrawList::AddRectGradient(const Rect& _rect, Color _from, Color _to, Direction _direction)
+	{
+		if ((_from.A() == 0 && _to.A() == 0) || IsClipped(_rect))
+			return;
+
+		const Index base = static_cast<Index>(vertices.size());
+		AddQuad(white.texture, _rect, { white.uv.x, white.uv.y, 0.0f, 0.0f }, _from);
+		vertices[base + (_direction == Direction::Row ? 1 : 3)].color = _to;
+		vertices[base + 2].color = _to;
 	}
 
 	void DrawList::AddImage(TextureId _texture, const Rect& _rect, const Rect& _uv, Color _tint)

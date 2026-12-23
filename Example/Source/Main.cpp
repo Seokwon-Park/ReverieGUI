@@ -420,28 +420,9 @@ namespace
 
 	void EditColor(Reverie::Context& _context, std::string_view _name, Reverie::Color& _color)
 	{
-		using namespace Reverie;
-
-		const Theme& theme = _context.GetTheme();
-		const BoxScope row(_context, { .width = Size::Grow(), .gap = theme.gap, .alignY = Align::Center });
-		{
-			const BoxScope label(_context, { .width = Size::Fixed(theme.labelWidth) });
-			Text(_context, _name);
-		}
-		{
-			const BoxScope sample(_context, { .width = Size::Fixed(36), .height = Size::Fixed(18), .style = { .background = _color, .border = theme.border } });
-		}
-		_context.PushId(_name);
-		float channels[3] = { static_cast<float>(_color.R()), static_cast<float>(_color.G()), static_cast<float>(_color.B()) };
-		bool changed = false;
-		for (int i = 0; i < 3; ++i)
-		{
-			constexpr std::string_view Names[3] = { "##R", "##G", "##B" };
-			changed |= DragFloat(_context, Names[i], channels[i], { .speed = 1, .min = 0, .max = 255, .decimals = 0 });
-		}
-		_context.PopId();
-		if (changed)
-			_color = Color::FromBytes(static_cast<std::uint8_t>(channels[0]), static_cast<std::uint8_t>(channels[1]), static_cast<std::uint8_t>(channels[2]), _color.A());
+		float rgb[3] = { static_cast<float>(_color.R()) / 255.0f, static_cast<float>(_color.G()) / 255.0f, static_cast<float>(_color.B()) / 255.0f };
+		if (Reverie::ColorEdit(_context, _name, rgb))
+			_color = Reverie::Color::FromFloats(rgb[0], rgb[1], rgb[2], static_cast<float>(_color.A()) / 255.0f);
 	}
 
 	// _state.theme을 고친다. 다음 프레임부터 이 창을 포함한 모든 창에 적용된다.

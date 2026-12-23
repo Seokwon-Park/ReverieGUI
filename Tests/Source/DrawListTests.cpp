@@ -286,3 +286,27 @@ TEST(DrawData, SnapshotOutlivesFrame)
 	snapshot.SetDisplaySize({ 640, 480 });
 	CHECK((snapshot.Get().displaySize == Vec2{ 640, 480 }));
 }
+
+TEST(DrawList, GradientChangesAlongDirection)
+{
+	constexpr Rect Box = { 10, 20, 30, 40 };
+	for (const Direction direction : { Direction::Row, Direction::Column })
+	{
+		DrawList list = MakeList();
+		list.AddRectGradient(Box, White, Black, direction);
+		CHECK(IsConsistent(list));
+		CHECK(list.GetVertices().size() == 4);
+		for (const Vertex& vertex : list.GetVertices())
+		{
+			const bool isEnd = direction == Direction::Row ? vertex.position.x == Box.Right() : vertex.position.y == Box.Bottom();
+			CHECK(vertex.color == (isEnd ? Black : White));
+		}
+	}
+
+	// 한쪽만 투명하면 그린다
+	DrawList list = MakeList();
+	list.AddRectGradient(Box, Transparent, Transparent, Direction::Row);
+	CHECK(list.IsEmpty());
+	list.AddRectGradient(Box, Transparent, Black, Direction::Row);
+	CHECK(!list.IsEmpty());
+}

@@ -11,6 +11,7 @@
 namespace Reverie
 {
 	class Font;
+	enum class Direction : std::uint8_t;    // Layout.h
 
 	// ---------------------------------------------------------------- 그리기 데이터
 
@@ -59,6 +60,7 @@ namespace Reverie
 		// 도형. 테두리 두께는 사각형 안쪽으로 들어간다.
 		void AddRectFilled(const Rect& _rect, Color _color, float _rounding = 0.0f);
 		void AddRect(const Rect& _rect, Color _color, float _rounding = 0.0f, float _thickness = 1.0f);
+		void AddRectGradient(const Rect& _rect, Color _from, Color _to, Direction _direction);    // Row면 왼쪽에서 오른쪽, Column이면 위에서 아래로 바뀐다
 		void AddImage(TextureId _texture, const Rect& _rect, const Rect& _uv = { 0.0f, 0.0f, 1.0f, 1.0f }, Color _tint = White);
 
 		// UTF-8 텍스트. _topLeft는 첫 줄의 왼쪽 위이고 '\n'으로 줄을 바꾼다.
