@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <numbers>
 
 #include "ReverieGUI/Core.h"
@@ -202,5 +203,34 @@ namespace Reverie
 		vertices.push_back({ { _rect.Right(), _rect.Bottom() }, { _uv.Right(), _uv.Bottom() }, _color });
 		vertices.push_back({ { _rect.x, _rect.Bottom() }, { _uv.x, _uv.Bottom() }, _color });
 		AddIndices(_texture, { base, base + 1, base + 2, base, base + 2, base + 3 });
+	}
+
+	// ---------------------------------------------------------------- DrawDataSnapshot
+
+	DrawDataSnapshot::DrawDataSnapshot(const DrawData& _source)
+		: data(_source)
+	{
+		lists.reserve(_source.lists.size());
+		for (const DrawList*& list : data.lists)
+			list = &lists.emplace_back(*list);
+
+		std::size_t size = 0;
+		for (const TextureRequest& request : _source.textureRequests)
+			size += static_cast<std::size_t>(request.width) * request.height * 4;
+		pixels.resize(size);
+
+		std::uint8_t* destination = pixels.data();
+		for (TextureRequest& request : data.textureRequests)
+		{
+			const std::uint8_t* source = request.pixels;
+			const std::uint32_t sourcePitch = request.rowPitch;
+			request.pixels = destination;
+			request.rowPitch = request.width * 4;
+			for (std::uint32_t y = 0; y < request.height; ++y)
+			{
+				std::memcpy(destination, source + static_cast<std::size_t>(y) * sourcePitch, request.rowPitch);
+				destination += request.rowPitch;
+			}
+		}
 	}
 }

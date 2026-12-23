@@ -100,4 +100,32 @@ namespace Reverie
 		// 그리기 전에 처리한다. 한 번만 나오므로 화면을 그리지 않는 프레임에도 처리해야 한다.
 		std::vector<TextureRequest>  textureRequests;
 	};
+
+	// ---------------------------------------------------------------- DrawDataSnapshot
+
+	// DrawData의 복사본. 다른 스레드에서 그리는 동안 다음 프레임을 만들 수 있게 한다.
+	// 한 프레임도 빠뜨리지 말고 만든 순서대로 그려야 한다. 텍스처 요청은 한 번만 나온다.
+	//
+	//   context.EndFrame();
+	//   auto snapshot = std::make_unique<DrawDataSnapshot>(context.GetDrawData());
+	//   renderThread.Push([snapshot = std::move(snapshot)] { renderer.Render(snapshot->Get()); });
+	class DrawDataSnapshot
+	{
+	public:
+		explicit DrawDataSnapshot(const DrawData& _source);
+
+		// 안의 포인터가 자신을 가리킨다
+		DrawDataSnapshot(const DrawDataSnapshot&) = delete;
+		DrawDataSnapshot& operator=(const DrawDataSnapshot&) = delete;
+
+		[[nodiscard]] const DrawData& Get() const { return data; }
+
+		// 만든 뒤에 창의 크기가 바뀌었을 때 부른다. UI는 늘어나지 않고 왼쪽 위를 기준으로 잘리거나 여백이 생긴다.
+		void SetDisplaySize(Vec2 _size) { data.displaySize = _size; }
+
+	private:
+		DrawData                  data;
+		std::vector<DrawList>     lists;
+		std::vector<std::uint8_t> pixels;    // 텍스처 요청의 픽셀을 빈틈없이 이어 붙인 것
+	};
 }

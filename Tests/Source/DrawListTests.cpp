@@ -1,6 +1,10 @@
+#include <algorithm>
 #include <cmath>
+#include <memory>
+#include <vector>
 
 #include "ReverieGUI/ReverieGUI.h"
+#include "TestFont.h"
 #include "TestFramework.h"
 
 using namespace Reverie;
@@ -208,4 +212,77 @@ TEST(DrawData, CollectsFrameResult)
 	context.EndFrame();
 	CHECK(context.GetDrawData().lists.empty());
 	CHECK(context.GetDrawData().totalIndices == 0);
+}
+
+// 렌더 스레드에 넘긴 뒤 원본이 다음 프레임으로 넘어가거나 사라져도 그대로여야 한다
+TEST(DrawData, SnapshotOutlivesFrame)
+{
+	auto context = std::make_unique<Context>();
+	Font* font = context->AddFont(Test::BuildTestFont(), Test::TestFontSize);
+	REQUIRE(font != nullptr);
+	const auto build = [&](Vec2 _size, const char* _text)
+	{
+		context->BeginFrame(0.0f, _size);
+		context->GetDrawList().AddRectFilled({ 0, 0, 10, 10 }, White);
+		context->GetDrawList().PushClipRect({ 5, 5, 50, 50 });
+		context->GetDrawList().AddText(*font, { 5, 5 }, White, _text);
+		context->GetDrawList().PopClipRect();
+		if (const WindowScope window(*context, "W"); window)
+			Text(*context, _text);
+		context->EndFrame();
+	};
+	const auto packPixels = [](const TextureRequest& _request)
+	{
+		std::vector<std::uint8_t> packed;
+		for (std::uint32_t y = 0; y < _request.height; ++y)
+		{
+			const std::uint8_t* row = _request.pixels + static_cast<std::size_t>(y) * _request.rowPitch;
+			packed.insert(packed.end(), row, row + _request.width * 4);
+		}
+		return packed;
+	};
+
+	build({ 800, 600 }, "A");    // 텍스처를 만든다
+	build({ 800, 600 }, "AB?");  // 텍스처의 일부만 바꾸므로 줄 간격이 영역의 너비와 다르다
+	const DrawData& source = context->GetDrawData();
+	REQUIRE(source.lists.size() >= 2 && source.textureRequests.size() == 1);
+	REQUIRE(source.textureRequests[0].rowPitch != source.textureRequests[0].width * 4);
+
+	std::vector<std::vector<Vertex>> vertices;
+	std::vector<std::vector<Index>> indices;
+	std::vector<std::vector<DrawCommand>> commands;
+	for (const DrawList* list : source.lists)
+	{
+		vertices.emplace_back(list->GetVertices().begin(), list->GetVertices().end());
+		indices.emplace_back(list->GetIndices().begin(), list->GetIndices().end());
+		commands.emplace_back(list->GetCommands().begin(), list->GetCommands().end());
+	}
+	const TextureRequest request = source.textureRequests[0];
+	const std::vector<std::uint8_t> pixels = packPixels(request);
+	const std::uint32_t totalVertices = source.totalVertices, totalIndices = source.totalIndices;
+
+	DrawDataSnapshot snapshot(source);
+	build({ 100, 100 }, "?");
+	context.reset();
+
+	const DrawData& copy = snapshot.Get();
+	CHECK((copy.displaySize == Vec2{ 800, 600 }));
+	CHECK(copy.totalVertices == totalVertices && copy.totalIndices == totalIndices);
+	REQUIRE(copy.lists.size() == vertices.size());
+	for (std::size_t i = 0; i < copy.lists.size(); ++i)
+	{
+		const DrawList& list = *copy.lists[i];
+		CHECK(std::ranges::equal(list.GetVertices(), vertices[i], [](const Vertex& _a, const Vertex& _b) { return _a.position == _b.position && _a.uv == _b.uv && _a.color == _b.color; }));
+		CHECK(std::ranges::equal(list.GetIndices(), indices[i]));
+		CHECK(std::ranges::equal(list.GetCommands(), commands[i], [](const DrawCommand& _a, const DrawCommand& _b)
+			{ return _a.texture == _b.texture && _a.clipRect == _b.clipRect && _a.firstIndex == _b.firstIndex && _a.indexCount == _b.indexCount; }));
+	}
+	REQUIRE(copy.textureRequests.size() == 1);
+	const TextureRequest& copied = copy.textureRequests[0];
+	CHECK(copied.kind == request.kind && copied.id == request.id && copied.x == request.x && copied.y == request.y);
+	CHECK(copied.width == request.width && copied.height == request.height && copied.rowPitch == request.width * 4);
+	CHECK(packPixels(copied) == pixels);
+
+	snapshot.SetDisplaySize({ 640, 480 });
+	CHECK((snapshot.Get().displaySize == Vec2{ 640, 480 }));
 }
