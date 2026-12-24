@@ -429,12 +429,13 @@ namespace Reverie
 
 	void LiminalPlatform::UpdateDesktop()
 	{
-		if (window.IsMinimized())
-			return;    // 최소화된 창의 위치는 뜻이 없다. 딸린 창도 OS가 함께 숨긴다
-
+		// 다른 프로그램이 지금 최소화할 수도 있다. 위치를 먼저 읽어야 화면 밖으로 옮겨진 값을 걸러 낸다
 		std::int32_t x = 0;
 		std::int32_t y = 0;
 		window.GetContentPosition(x, y);
+		if (window.IsMinimized())
+			return;    // 최소화된 창의 위치는 뜻이 없다. 딸린 창도 OS가 함께 숨긴다
+
 		desktopX = x;
 		desktopY = y;
 
