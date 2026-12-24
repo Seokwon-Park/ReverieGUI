@@ -50,7 +50,8 @@ namespace Reverie
 		float sliderHandleWidth = 6.0f;
 		float sliderHandleHeight = 16.0f;
 		float scrollbarWidth = 10.0f;
-		float splitterSize = 4.0f;       // 붙은 창 사이의 간격. 끌어서 크기를 바꾸는 곳이다
+		float splitterSize = 1.0f;       // 붙은 창 사이의 간격
+		float splitterGrabSize = 7.0f;   // 그 간격을 마우스로 잡을 수 있는 폭. 간격보다 넓으면 양쪽 창의 가장자리에서도 잡힌다
 
 		float tooltipDelay = 0.5f;       // 마우스를 올리고 툴팁이 뜰 때까지의 초
 		float submenuDelay = 0.2f;       // 마우스를 올리고 하위 메뉴가 열리거나 닫힐 때까지의 초

@@ -365,6 +365,7 @@ namespace Reverie
 		[[nodiscard]] std::optional<Vec2> MeasureDockedWindow(WidgetId _id, std::uint64_t _frame) const;    // 그 프레임에 없던 창은 값이 없다
 		[[nodiscard]] bool DrawDockGuides();    // 그린 것이 있으면 true
 		void UpdateDockSplitters();
+		[[nodiscard]] bool IsOnDockSplitter(Vec2 _position) const;    // 끌어서 창의 크기를 바꾸는 곳
 		void ArrangeDock(DrawList& _draw, const Rect& _rect);
 		[[nodiscard]] bool NeedsDetaching(WidgetId _id, const Rect& _rect) const;    // 창, 팝업, 툴팁을 _rect에 놓으면 OS 창이 필요하다
 		[[nodiscard]] bool IsMovingOverDock() const;                                 // 옮기는 창을 지금 놓으면 붙일 수 있는 곳에 마우스가 있다

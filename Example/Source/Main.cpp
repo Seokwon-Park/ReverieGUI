@@ -400,7 +400,7 @@ namespace
 	{
 		{ THEME_MEMBER(rounding), 16 }, { THEME_MEMBER(rowRounding), 16 }, { THEME_MEMBER(borderThickness), 4 },
 		{ THEME_MEMBER(paddingX), 20 }, { THEME_MEMBER(paddingY), 20 }, { THEME_MEMBER(gap), 20 }, { THEME_MEMBER(labelWidth), 240 }, { THEME_MEMBER(indent), 40 },
-		{ THEME_MEMBER(sliderTrackHeight), 24 }, { THEME_MEMBER(sliderHandleWidth), 24 }, { THEME_MEMBER(sliderHandleHeight), 32 }, { THEME_MEMBER(scrollbarWidth), 24 }, { THEME_MEMBER(splitterSize), 16 },
+		{ THEME_MEMBER(sliderTrackHeight), 24 }, { THEME_MEMBER(sliderHandleWidth), 24 }, { THEME_MEMBER(sliderHandleHeight), 32 }, { THEME_MEMBER(scrollbarWidth), 24 }, { THEME_MEMBER(splitterSize), 16 }, { THEME_MEMBER(splitterGrabSize), 16 },
 		{ THEME_MEMBER(tooltipDelay), 2, 2 }, { THEME_MEMBER(submenuDelay), 2, 2 },
 	};
 	#undef THEME_MEMBER

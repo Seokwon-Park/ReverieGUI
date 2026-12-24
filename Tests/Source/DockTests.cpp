@@ -152,6 +152,36 @@ TEST(Dock, DraggingSplitterResizesInTheSameFrame)
 	CHECK(desk.WindowOf("B").h == 180.0f);
 }
 
+TEST(Dock, ThinSplitterIsGrabbedFromWindowEdges)
+{
+	DockDesk desk;
+	desk.context.GetTheme().splitterSize = 1.0f;
+	desk.context.GetTheme().splitterGrabSize = 7.0f;
+	desk.display = { 401, 328 };
+	desk.DockAll();
+	CHECK(desk.WindowOf("A").w == 200.0f && desk.WindowOf("B").x == 201.0f);
+
+	// 경계는 200이고 양쪽으로 3픽셀씩 더 잡힌다
+	desk.Move(196, 100);
+	CHECK(desk.context.GetMouseCursor() == MouseCursor::Arrow && desk.context.GetHoveredWindow() == desk.Id("A"));
+	desk.Move(203, 100);
+	CHECK(desk.context.GetMouseCursor() == MouseCursor::ResizeHorizontal);
+	desk.Move(198, 100);
+	CHECK(desk.context.GetMouseCursor() == MouseCursor::ResizeHorizontal && desk.context.GetHoveredWindow() == InvalidWidgetId);
+	desk.Drag({ 198, 100 }, { 228, 100 });
+	CHECK(desk.WindowOf("A").w == 230.0f);
+	desk.Release();
+	CHECK(desk.items[0].clicks == 0);
+
+	// 떠 있는 창에 가려진 곳은 잡히지 않는다
+	desk.items.push_back({ "Floating" });
+	desk.Settle();
+	desk.context.SetWindowRect(desk.Id("Floating"), { 200, 80, 120, 80 });
+	desk.Settle();
+	desk.Move(230, 120);
+	CHECK(desk.context.GetMouseCursor() == MouseCursor::Arrow && desk.context.GetHoveredWindow() == desk.Id("Floating"));
+}
+
 TEST(Dock, DraggingPastMinimumStoresMinimum)
 {
 	DockDesk desk;

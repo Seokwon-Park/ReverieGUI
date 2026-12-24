@@ -100,6 +100,17 @@ namespace Reverie
 			const auto found = std::ranges::find_if(_guides, [_mouse](const DockGuide& _guide) { return _guide.rect.Contains(_mouse); });
 			return found != _guides.end() ? &*found : nullptr;
 		}
+
+		// 보이는 간격이 얇아도 잡기 쉽도록 양쪽으로 넓힌다
+		Rect GetGrabRect(const DockTree::Splitter& _splitter, float _size)
+		{
+			Rect rect = _splitter.rect;
+			const bool isRow = _splitter.direction == Direction::Row;
+			const float extra = std::max(0.0f, _size - (isRow ? rect.w : rect.h)) * 0.5f;
+			(isRow ? rect.x : rect.y) -= extra;
+			(isRow ? rect.w : rect.h) += extra * 2.0f;
+			return rect;
+		}
 	}
 
 	void Context::SetDockLayout(DockNode _layout) { nextDockLayout = std::make_unique<DockNode>(std::move(_layout)); }
@@ -115,7 +126,7 @@ namespace Reverie
 		for (std::size_t i = 0; i < splitters.size(); ++i)
 		{
 			const bool isRow = splitters[i].direction == Direction::Row;
-			const ButtonState state = ButtonBehavior(splitters[i].id, splitters[i].rect);
+			const ButtonState state = ButtonBehavior(splitters[i].id, GetGrabRect(splitters[i], theme.splitterGrabSize));
 			if (state.hovered || state.held)
 				SetMouseCursor(isRow ? MouseCursor::ResizeHorizontal : MouseCursor::ResizeVertical);
 			if (activeId != splitters[i].id)
@@ -127,6 +138,11 @@ namespace Reverie
 			else
 				dock->MoveSplitter(i, mouse - static_cast<float>(activeValue));
 		}
+	}
+
+	bool Context::IsOnDockSplitter(Vec2 _position) const
+	{
+		return std::ranges::any_of(dock->GetSplitters(), [&](const DockTree::Splitter& _splitter) { return GetGrabRect(_splitter, theme.splitterGrabSize).Contains(_position); });
 	}
 
 	std::optional<Vec2> Context::MeasureDockedWindow(WidgetId _id, std::uint64_t _frame) const

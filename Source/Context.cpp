@@ -620,7 +620,10 @@ namespace Reverie
 		}
 		if (!popups.empty())
 			return { .blocked = true };
-		return { .window = FindWindowAt(input.mousePosition, _frame) };
+		const WidgetId window = FindWindowAt(input.mousePosition, _frame);
+		if (window != InvalidWidgetId && windows.at(window).docked && IsOnDockSplitter(input.mousePosition))
+			return {};    // 붙은 창의 가장자리에서는 창보다 경계가 먼저다
+		return { .window = window };
 	}
 
 	WidgetId Context::FindWindowAt(Vec2 _position, std::uint64_t _frame) const
