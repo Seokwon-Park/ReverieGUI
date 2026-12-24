@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <Liminal/Liminal.h>
 
@@ -89,9 +90,11 @@ namespace Reverie
 		}
 	}
 
-	LiminalPlatform::LiminalPlatform(Context& _context, Liminal::Window& _window)
+	LiminalPlatform::LiminalPlatform(Context& _context, Liminal::Window& _window, bool _takesInput)
 		: context(_context)
 		, window(_window)
+		, takesInput(_takesInput)
+		, mouseWindow(_window.GetID())
 	{
 		context.SetClipboard({ [] { return std::string(Liminal::GetClipboardText()); }, [](std::string_view _text) { Liminal::SetClipboardText(std::string(_text).c_str()); } });
 	}
@@ -99,32 +102,67 @@ namespace Reverie
 	LiminalPlatform::~LiminalPlatform()
 	{
 		context.SetClipboard({});
+		context.SetDesktop({}, {});
+		SetMouseOwned(false);       // 앱이 정해 둔 커서로 되돌린다
+		for (const LiminalDetachedWindow& detached : detachedWindows)
+			Liminal::Window::Destroy(detached.window);
 		window.StartTextInput();    // Liminal의 기본값
 	}
 
-	void LiminalPlatform::HandleEvent(const Liminal::Event& _event)
+	bool LiminalPlatform::HandleEvent(const Liminal::Event& _event)
 	{
-		if (_event.window != window.GetID())
-			return;
+		const Liminal::Window* source = FindWindow(_event.window);
+		if (source == nullptr)
+			return false;
+
+		const std::uint32_t downBefore = buttonsDown;
+		const bool ownedBefore = mouseOwned;
+		ReadEvent(*source, _event);
+		if (source != &window)
+			return true;
+		if (!takesInput)
+			return false;
 
 		switch (_event.type)
 		{
 		case Liminal::EventType::MouseMove:
+		case Liminal::EventType::MouseWheel:
+		case Liminal::EventType::MouseButtonDown:
+			return mouseOwned;
+
+		// 뗌은 그 버튼의 누름을 UI가 가져갔을 때만 가져간다. 아니면 앱에서 버튼이 눌린 채로 남는다.
+		case Liminal::EventType::MouseButtonUp:
 		{
-			// 논리 좌표로 바꾸며 생긴 소수점 오차를 없앤다
-			const float scale = window.GetContentScale();
-			context.AddMousePosition({ std::round(_event.motion.x * scale), std::round(_event.motion.y * scale) });
-			break;
+			const std::optional<MouseButton> button = ToButton(_event.button.button);
+			return button && ownedBefore && (downBefore & (1u << static_cast<int>(*button))) != 0;
 		}
 
-		case Liminal::EventType::MouseEnter:
-			mouseInside = true;
-			break;
+		case Liminal::EventType::KeyDown:
+			return _event.key.key == Liminal::Key::Escape ? context.WantsKey(Key::Escape) : context.WantsTextInput();
+		case Liminal::EventType::TextInput:
+		case Liminal::EventType::TextComposition:
+			return context.WantsTextInput();
+		default:
+			return false;
+		}
+	}
+
+	void LiminalPlatform::ReadEvent(const Liminal::Window& _source, const Liminal::Event& _event)
+	{
+		switch (_event.type)
+		{
+		case Liminal::EventType::MouseMove: OnMouseMove(_source, _event); break;
+		case Liminal::EventType::MouseEnter: mouseWindow = _event.window; break;
 
 		case Liminal::EventType::MouseLeave:
-			mouseInside = false;
+			if (mouseWindow != _event.window)
+				break;    // 우리의 다른 창으로 옮겨 간 것은 나간 것이 아니다
+			mouseWindow = 0;
 			if (buttonsDown == 0)   // 끌고 있는 중에는 밖에서도 위치를 계속 받는다
+			{
 				context.AddMouseLeave();
+				SetMouseOwned(false);
+			}
 			break;
 
 		case Liminal::EventType::MouseButtonDown: OnButton(_event, true); break;
@@ -141,14 +179,89 @@ namespace Reverie
 		}
 	}
 
-	void LiminalPlatform::Update()
+	void LiminalPlatform::Update(bool _appWantsText)
 	{
-		if (context.GetMouseCursor() != shownCursor)
+		const InputState& input = context.GetInput();
+
+		// 앱을 누르면 어느 버튼이든 키보드도 앱으로 간다
+		if (takesInput && !mouseOwned && std::ranges::find(input.mousePressed, true) != input.mousePressed.end())
+			context.SetFocus(InvalidWidgetId);
+
+		// 마우스가 가만히 있어도 그 아래에서 창이 열리거나 닫힐 수 있다
+		if (buttonsDown == 0)
+			SetMouseOwned(input.mouseInside && context.WantsMouse(input.mousePosition));
+
+		UpdateTextInput(_appWantsText);
+		if (detaching)
 		{
-			shownCursor = context.GetMouseCursor();
-			window.SetCursorShape(ToCursorShape(shownCursor));
+			UpdateDetachedWindows();
+			UpdateDesktop();
 		}
-		UpdateTextInput();
+		UpdateCursor();
+	}
+
+	void LiminalPlatform::SetMouseOwned(bool _owned)
+	{
+		if (mouseOwned == _owned)
+			return;
+		mouseOwned = _owned;
+		UpdateCursor();
+	}
+
+	void LiminalPlatform::UpdateCursor()
+	{
+		const Liminal::CursorShape wanted = ToCursorShape(context.GetMouseCursor());
+		for (const LiminalDetachedWindow& detached : detachedWindows)
+		{
+			if (detached.window->GetCursorShape() != wanted)
+				detached.window->SetCursorShape(wanted);
+		}
+
+		const Liminal::CursorShape current = window.GetCursorShape();
+		if (!takesInput)
+		{
+			// 바뀔 때만 정한다. 그 사이에 앱이 정한 모양은 그대로 둔다
+			if (wanted != shownCursor)
+				window.SetCursorShape(wanted);
+			shownCursor = wanted;
+		}
+		else if (mouseOwned)
+		{
+			if (!cursorReplaced || current != shownCursor)
+				appCursor = current;
+			if (current != wanted)
+				window.SetCursorShape(wanted);
+			shownCursor = wanted;
+			cursorReplaced = true;
+		}
+		else if (cursorReplaced)
+		{
+			cursorReplaced = false;
+			if (current == shownCursor)    // 아니면 앱이 새로 정했다
+				window.SetCursorShape(appCursor);
+		}
+	}
+
+	// 위치는 어느 창에서 왔든 앱의 창 기준으로 바꾼다
+	void LiminalPlatform::OnMouseMove(const Liminal::Window& _source, const Liminal::Event& _event)
+	{
+		// 논리 좌표로 바꾸며 생긴 소수점 오차를 없앤다
+		const float scale = _source.GetContentScale();
+		mouseX = std::round(_event.motion.x * scale);
+		mouseY = std::round(_event.motion.y * scale);
+		if (&_source != &window)
+		{
+			std::int32_t from[2] = {};
+			std::int32_t to[2] = {};
+			_source.GetContentPosition(from[0], from[1]);
+			window.GetContentPosition(to[0], to[1]);
+			mouseX += static_cast<float>(from[0] - to[0]);
+			mouseY += static_cast<float>(from[1] - to[1]);
+		}
+
+		context.AddMousePosition({ mouseX, mouseY });
+		if (buttonsDown == 0)
+			SetMouseOwned(&_source != &window || context.WantsMouse({ mouseX, mouseY }));
 	}
 
 	void LiminalPlatform::OnButton(const Liminal::Event& _event, bool _down)
@@ -159,21 +272,18 @@ namespace Reverie
 
 		const std::uint32_t before = buttonsDown;
 		const std::uint32_t bit = 1u << static_cast<int>(*button);
+		buttonsDown = _down ? (before | bit) : (before & ~bit);
 		if (!_down && _event.button.canceled)
-		{
-			// 빼앗긴 것은 모든 버튼에 한꺼번에 일어난다. 나머지 버튼의 이벤트가 이어서 와도 한 번만 알린다.
-			buttonsDown = 0;
-			if (before != 0)
-				context.AddMouseCancel();
-		}
+			context.AddMouseCancel();    // 뗀 것이 아니라 빼앗겼다. 누르고 있던 버튼마다 온다
 		else
-		{
-			buttonsDown = _down ? (before | bit) : (before & ~bit);
 			context.AddMouseButton(*button, _down, ToModifiers(_event.button.mods));
-		}
 
-		if (before != 0 && buttonsDown == 0 && !mouseInside)
-			context.AddMouseLeave();    // 창 밖에서 뗐다
+		if (before != 0 && buttonsDown == 0)
+		{
+			if (mouseWindow == 0)
+				context.AddMouseLeave();    // 우리 창이 없는 곳에서 뗐다
+			SetMouseOwned(mouseWindow != 0 && context.WantsMouse({ mouseX, mouseY }));
+		}
 	}
 
 	void LiminalPlatform::OnKey(const Liminal::Event& _event)
@@ -184,11 +294,165 @@ namespace Reverie
 			context.AddKey(*key, ToModifiers(_event.key.mods));
 	}
 
+	// ---------------------------------------------------------------- 앱의 창 밖으로 나간 창
+
+	Liminal::Window* LiminalPlatform::FindWindow(std::uint32_t _id) const
+	{
+		if (_id == window.GetID())
+			return &window;
+		const auto found = std::ranges::find_if(detachedWindows, [_id](const LiminalDetachedWindow& _detached) { return _detached.window->GetID() == _id; });
+		return found != detachedWindows.end() ? found->window : nullptr;
+	}
+
+	void LiminalPlatform::EnableDetaching()
+	{
+#ifdef _WIN32
+		detaching = true;
+#endif
+	}
+
+	std::size_t LiminalPlatform::CreateDetachedWindow()
+	{
+		Liminal::WindowDesc desc;
+		desc.title = "";
+		desc.width = 1;
+		desc.height = 1;
+		desc.resizable = false;      // 크기를 바꾸는 것도 위젯이 한다
+		desc.visible = false;
+		desc.systemImeUI = false;
+		desc.decorated = false;
+		desc.taskbar = false;
+		desc.focusOnShow = false;
+		desc.owner = &window;
+		desc.focusable = false;      // 키보드와 한글 입력기는 앱의 창 하나에서만 받는다
+		if (Liminal::Window* created = Liminal::Window::Create(desc))
+		{
+			detachedWindows.push_back({ .window = created });
+			detachedStates.emplace_back();
+			return detachedWindows.size() - 1;
+		}
+		return detachedWindows.size();
+	}
+
+	void LiminalPlatform::ShowDetachedWindow(std::size_t _index, const DetachedWindow& _content)
+	{
+		Liminal::Window& target = *detachedWindows[_index].window;
+		DetachedState& state = detachedStates[_index];
+		detachedWindows[_index].content = &_content;
+		state.id = _content.id;
+		state.idleFrames = 0;
+		if (state.takesMouse != _content.takesMouse)
+		{
+			state.takesMouse = _content.takesMouse;
+			target.SetMousePassthrough(!state.takesMouse);
+		}
+
+		// 모니터의 배율이 바뀌면 OS 창의 크기가 스스로 달라지므로 정해 둔 값이 아니라 지금 값과 비교한다
+		const std::int32_t x = desktopX + static_cast<std::int32_t>(_content.rect.x);
+		const std::int32_t y = desktopY + static_cast<std::int32_t>(_content.rect.y);
+		const Liminal::Extent size = { static_cast<std::int32_t>(_content.rect.w), static_cast<std::int32_t>(_content.rect.h) };
+		std::int32_t currentX = 0;
+		std::int32_t currentY = 0;
+		target.GetContentPosition(currentX, currentY);
+		if (currentX != x || currentY != y || target.GetFramebufferSize() != size)
+			target.SetContentRect(x, y, size);
+
+		if (!state.visible)
+		{
+			state.visible = true;
+			target.SetCloaked(true);
+			target.Show();
+		}
+	}
+
+	void LiminalPlatform::UpdateDetachedWindows()
+	{
+		// 닫힌 창에 앱이 그리던 것이 끝났을 때다. 그 뒤에 다른 창이 다시 쓴다.
+		constexpr int HideDelay = 5;
+
+		const std::span<const DetachedWindow> contents = context.GetDetachedWindows();
+		std::vector<std::size_t> assigned(contents.size(), detachedWindows.size());
+		for (std::size_t slot = 0; slot < detachedWindows.size(); ++slot)
+		{
+			detachedWindows[slot].content = nullptr;
+			const auto content = std::ranges::find(contents, detachedStates[slot].id, &DetachedWindow::id);
+			if (detachedStates[slot].visible && content != contents.end())
+				assigned[static_cast<std::size_t>(content - contents.begin())] = slot;
+		}
+
+		const std::size_t previousCount = detachedWindows.size();
+		std::vector<Liminal::Window*> order;
+		for (std::size_t i = 0; i < contents.size(); ++i)
+		{
+			std::size_t slot = assigned[i];
+			if (slot == previousCount)
+			{
+				slot = static_cast<std::size_t>(std::ranges::find(detachedStates, false, &DetachedState::visible) - detachedStates.begin());
+				if (slot == detachedWindows.size())
+					slot = CreateDetachedWindow();
+				if (slot == detachedWindows.size())
+					continue;    // 만들지 못했다
+			}
+			ShowDetachedWindow(slot, contents[i]);
+			order.push_back(detachedWindows[slot].window);
+		}
+
+		for (std::size_t slot = 0; slot < detachedWindows.size(); ++slot)
+		{
+			DetachedState& state = detachedStates[slot];
+			if (detachedWindows[slot].content != nullptr || !state.visible || ++state.idleFrames < HideDelay)
+				continue;
+			state.visible = false;
+			detachedWindows[slot].window->Hide();
+		}
+
+		// 이미 순서가 맞는 뒤쪽의 것은 두고 나머지만 차례로 맨 앞에 올린다.
+		// 모두 다시 올리면 뒤에 있어야 할 창이 잠깐 앞으로 나온다.
+		auto kept = detachedOrder.begin();
+		bool raising = false;
+		for (Liminal::Window* target : order)
+		{
+			if (!raising)
+			{
+				kept = std::find(kept, detachedOrder.end(), target);
+				raising = kept == detachedOrder.end();
+				if (!raising)
+				{
+					++kept;
+					continue;
+				}
+			}
+			target->BringToFront();
+		}
+		detachedOrder = std::move(order);
+	}
+
+	void LiminalPlatform::UpdateDesktop()
+	{
+		if (window.IsMinimized())
+			return;    // 최소화된 창의 위치는 뜻이 없다. 딸린 창도 OS가 함께 숨긴다
+
+		std::int32_t x = 0;
+		std::int32_t y = 0;
+		window.GetContentPosition(x, y);
+		desktopX = x;
+		desktopY = y;
+
+		std::vector<Liminal::MonitorInfo> monitors(Liminal::GetMonitors(nullptr, 0));
+		monitors.resize(std::min(monitors.size(), Liminal::GetMonitors(monitors.data(), monitors.size())));
+		std::vector<Rect> screens;
+		for (const Liminal::MonitorInfo& monitor : monitors)
+			screens.push_back({ static_cast<float>(monitor.workX), static_cast<float>(monitor.workY), static_cast<float>(monitor.workWidth), static_cast<float>(monitor.workHeight) });
+		context.SetDesktop({ static_cast<float>(x), static_cast<float>(y) }, screens);
+	}
+
 	// ---------------------------------------------------------------- 글자와 한글 조합
 
 	void LiminalPlatform::OnComposition(const Liminal::Event& _event)
 	{
 		const std::string_view text = _event.text.utf8;
+		if (!composing && (text.empty() || !context.WantsTextInput()))
+			return;    // 앱의 입력란에서 조합하고 있다
 		if (!text.empty() && !composing)
 			composingId = context.GetFocusId();
 		composing = !text.empty();
@@ -200,7 +464,7 @@ namespace Reverie
 		context.AddComposition(text, offset);
 	}
 
-	void LiminalPlatform::UpdateTextInput()
+	void LiminalPlatform::UpdateTextInput(bool _appWantsText)
 	{
 		// 앱이 포커스를 옮겼으면 조합하던 글자가 다른 위젯에 들어가지 않게 버린다.
 		// 마우스로 옮긴 것이면 누르기 전에 Liminal이 이미 확정했다.
@@ -211,12 +475,15 @@ namespace Reverie
 			composing = false;
 		}
 
+		if (context.WantsTextInput() || _appWantsText)
+			window.StartTextInput();
+		else
+			window.StopTextInput();
 		if (!context.WantsTextInput())
 		{
-			window.StopTextInput();
+			caret[2] = -1;    // 앱이 자기 입력란의 위치로 바꿀 수 있으므로 다음에는 다시 알린다
 			return;
 		}
-		window.StartTextInput();
 
 		// 한자 후보 창이 뜰 곳. Liminal은 논리 좌표를 받는다.
 		const float scale = window.GetContentScale();
