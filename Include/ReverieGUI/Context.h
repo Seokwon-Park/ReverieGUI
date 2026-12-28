@@ -248,7 +248,7 @@ namespace Reverie
 		void SetExpanded(WidgetId _id, bool _expanded) { expanded[_id] = _expanded; }
 
 		// 창. 만드는 것은 WindowScope이고 _id는 그 자리에서 GetId("제목")으로 얻은 값이다.
-		// 위치와 크기는 창을 닫았다 열어도 남아 있다. 앱을 끌 때 GetWindowRect를 저장했다가 켤 때 SetWindowRect로 되돌린다.
+		// 위치와 크기는 창을 닫았다 열어도 남아 있다. 앱을 껐다 켜도 남기려면 SaveWindows를 쓴다.
 		[[nodiscard]] std::optional<Rect> GetWindowRect(WidgetId _id) const;
 		void SetWindowRect(WidgetId _id, const Rect& _rect);
 		void RaiseWindow(WidgetId _id);    // 맨 앞으로 가져온다. 탭이면 그 탭을 고른다. 누르거나 새로 열면 저절로 온다
@@ -257,10 +257,18 @@ namespace Reverie
 
 		// 창을 붙여 두는 배치. DockSpace가 그 자리를 만들고, 사용자가 창을 끌어서 떼거나 붙이면 바뀐다.
 		// 프레임 안에서 바꾸면 다음 프레임부터 적용된다.
-		// 앱을 끌 때 GetDockLayout을 저장했다가 켤 때 되돌리면 사용자가 바꾼 배치가 남는다. 빈 DockNode면 모든 창이 떠 있다.
+		// 빈 DockNode면 모든 창이 떠 있다.
 		void SetDockLayout(DockNode _layout);
 		[[nodiscard]] DockNode GetDockLayout() const;
 		[[nodiscard]] bool     IsWindowDocked(WidgetId _id) const;    // 이번 프레임의 DockSpace 뒤에 부른다
+
+		// 사용자가 바꾼 창의 위치와 크기, 앞뒤 순서, 도킹 배치를 글자로 바꾼다. 앱을 끌 때 저장했다가 켤 때 첫 프레임 전에 읽는다.
+		// 파일은 앱이 다룬다. 어느 창이 열려 있는지는 앱이 정하므로 들어 있지 않다. 바뀐 것이 없으면 같은 글자가 나온다.
+		// 앱의 창 밖에 있던 것은 앱의 창에서 떨어진 거리로 저장한다. 바탕 화면의 제자리에 나오게 하려면 앱의 창도 원래 자리에 연다.
+		//   if (!context.LoadWindows(ReadFile("windows.txt")))
+		//       context.SetDockLayout(DefaultLayout());
+		[[nodiscard]] std::string SaveWindows() const;
+		bool LoadWindows(std::string_view _text);    // 읽을 수 없으면 false이고 아무것도 바뀌지 않는다. 다음 프레임부터 적용된다
 
 		// 팝업. 그리는 것은 PopupScope이고 _id는 그 자리에서 GetId("이름")으로 얻은 값이다.
 		// _anchor의 아래에 열고, 자리가 모자라면 위에 연다. 주지 않으면 마우스 위치에 연다.
@@ -421,6 +429,7 @@ namespace Reverie
 		void         EndLayer();
 		WindowState& BeginWindow(WidgetId _id, const Rect& _initialRect);
 		void         OrderWindow(WidgetId _id);    // 떠 있는 창은 맨 앞으로, 붙은 창은 맨 뒤로 옮긴다
+		void         ApplySavedOrder();
 		void         BeginFloating(WidgetId _id, const BoxDesc& _root, std::function<Vec2(Vec2)> _place);    // 크기를 내용에 맞춘다
 		void         EndFloating();
 
@@ -557,6 +566,8 @@ namespace Reverie
 
 		std::unordered_map<WidgetId, WindowState> windows;                             // 닫힌 창도 위치를 기억한다
 		std::vector<WidgetId>                     windowOrder;                         // 뒤에서 앞으로
+		std::vector<WidgetId>                     savedOrder;                          // LoadWindows가 읽은 순서. 다음에 창이 나온 프레임에 한 번 적용한다
+		std::uint64_t                             savedOrderFrame = 0;                 // 읽은 프레임
 		Rect                                      windowArea;                          // 앱의 창 안에서 떠 있는 창의 제목 줄이 나갈 수 없는 범위
 		std::vector<PopupState>                   popups;                              // 떠 있는 것. 부모에서 자식으로
 		WidgetId                                  currentWindow = InvalidWidgetId;     // 지금 창이나 팝업 안이면 그 ID

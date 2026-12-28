@@ -390,6 +390,7 @@ namespace Reverie
 			addList(detached.drawData, _window.drawList);
 		};
 		addList(drawData, drawList);
+		ApplySavedOrder();
 		for (const WidgetId id : windowOrder)
 		{
 			if (WindowState& window = windows.at(id); window.lastFrame == frameCount && !window.hidden)
