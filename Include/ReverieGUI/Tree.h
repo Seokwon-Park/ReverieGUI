@@ -26,6 +26,7 @@ namespace Reverie
 	//           for (Entity& child : entity.children)
 	//               DrawEntity(context, child);
 	//   }
+	// 키보드로는 위아래 키로 옮겨 간 줄도 IsClicked로 알리고, 좌우 키로 펼치거나 접는다. 접힌 줄에서 왼쪽 키는 부모로 간다.
 	// 라벨이 ID 범위도 된다. 이름이 바뀌거나 같은 이름이 있을 수 있으면 "이름###번호"로 준다.
 	// 접힌 줄도 범위는 유지하므로 우클릭 메뉴처럼 줄마다 하나인 것은 그 안에 만들면 된다.
 	class TreeScope

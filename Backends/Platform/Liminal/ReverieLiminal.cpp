@@ -47,10 +47,23 @@ namespace Reverie
 				case Liminal::Key::KP2: return Key::Down;
 				case Liminal::Key::KP7: return Key::Home;
 				case Liminal::Key::KP1: return Key::End;
+				case Liminal::Key::KP9: return Key::PageUp;
+				case Liminal::Key::KP3: return Key::PageDown;
+				case Liminal::Key::KP0: return Key::Insert;
 				case Liminal::Key::KPDecimal: return Key::Delete;
 				default: break;
 				}
 			}
+
+			// 두 쪽 모두 이어진 순서다
+			const auto offset = [&](Liminal::Key _first) { return static_cast<int>(_key.key) - static_cast<int>(_first); };
+			const auto advance = [](Key _first, int _offset) { return static_cast<Key>(static_cast<int>(_first) + _offset); };
+			if (_key.key >= Liminal::Key::A && _key.key <= Liminal::Key::Z)
+				return advance(Key::A, offset(Liminal::Key::A));
+			if (_key.key >= Liminal::Key::D1 && _key.key <= Liminal::Key::D9)
+				return advance(Key::D1, offset(Liminal::Key::D1));
+			if (_key.key >= Liminal::Key::F1 && _key.key <= Liminal::Key::F12)
+				return advance(Key::F1, offset(Liminal::Key::F1));
 
 			switch (_key.key)
 			{
@@ -60,17 +73,27 @@ namespace Reverie
 			case Liminal::Key::Down: return Key::Down;
 			case Liminal::Key::Home: return Key::Home;
 			case Liminal::Key::End: return Key::End;
+			case Liminal::Key::PageUp: return Key::PageUp;
+			case Liminal::Key::PageDown: return Key::PageDown;
+			case Liminal::Key::Insert: return Key::Insert;
 			case Liminal::Key::Backspace: return Key::Backspace;
 			case Liminal::Key::Delete: return Key::Delete;
 			case Liminal::Key::Enter: case Liminal::Key::KPEnter: return Key::Enter;
 			case Liminal::Key::Escape: return Key::Escape;
 			case Liminal::Key::Tab: return Key::Tab;
-			case Liminal::Key::A: return Key::A;
-			case Liminal::Key::C: return Key::C;
-			case Liminal::Key::V: return Key::V;
-			case Liminal::Key::X: return Key::X;
-			case Liminal::Key::Y: return Key::Y;
-			case Liminal::Key::Z: return Key::Z;
+			case Liminal::Key::Space: return Key::Space;
+			case Liminal::Key::D0: return Key::D0;
+			case Liminal::Key::Minus: return Key::Minus;
+			case Liminal::Key::Equal: return Key::Equal;
+			case Liminal::Key::LeftBracket: return Key::LeftBracket;
+			case Liminal::Key::RightBracket: return Key::RightBracket;
+			case Liminal::Key::Backslash: return Key::Backslash;
+			case Liminal::Key::Semicolon: return Key::Semicolon;
+			case Liminal::Key::Apostrophe: return Key::Apostrophe;
+			case Liminal::Key::Grave: return Key::Grave;
+			case Liminal::Key::Comma: return Key::Comma;
+			case Liminal::Key::Period: return Key::Period;
+			case Liminal::Key::Slash: return Key::Slash;
 			default: return std::nullopt;
 			}
 		}
@@ -139,7 +162,10 @@ namespace Reverie
 		}
 
 		case Liminal::EventType::KeyDown:
-			return _event.key.key == Liminal::Key::Escape ? context.WantsKey(Key::Escape) : context.WantsTextInput();
+		{
+			const std::optional<Key> key = ToKey(_event.key);
+			return key ? context.WantsKey(*key, ToModifiers(_event.key.mods)) : context.WantsTextInput();
+		}
 		case Liminal::EventType::TextInput:
 		case Liminal::EventType::TextComposition:
 			return context.WantsTextInput();
@@ -293,7 +319,7 @@ namespace Reverie
 		if (_event.key.usedByIme)
 			return;
 		if (const std::optional<Key> key = ToKey(_event.key))
-			context.AddKey(*key, ToModifiers(_event.key.mods));
+			context.AddKey(*key, ToModifiers(_event.key.mods), _event.key.repeat);
 	}
 
 	// ---------------------------------------------------------------- 앱의 창 밖으로 나간 창
@@ -471,7 +497,7 @@ namespace Reverie
 	{
 		// 앱이 포커스를 옮겼으면 조합하던 글자가 다른 위젯에 들어가지 않게 버린다.
 		// 마우스로 옮긴 것이면 누르기 전에 Liminal이 이미 확정했다.
-		if (composing && context.GetFocusId() != composingId)
+		if (composing && !context.IsEditing(composingId))
 		{
 			window.StopTextInput();
 			context.AddComposition({}, 0);

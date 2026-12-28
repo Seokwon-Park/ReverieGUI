@@ -272,7 +272,7 @@ TEST(Win32, LosingCaptureOrFocusCancelsPress)
 
 namespace
 {
-	// 글자는 그대로, 키는 "<번호>"로 적는다
+	// 글자는 그대로, 키는 "<이름>"으로 적는다
 	std::string Describe(const InputState& _input)
 	{
 		std::string result;
@@ -281,7 +281,7 @@ namespace
 			if (const auto* character = std::get_if<CharacterEvent>(&event))
 				AppendUtf8(result, character->codepoint);
 			else
-				result += "<" + std::to_string(static_cast<int>(std::get<KeyEvent>(event).key)) + ">";
+				result += "<" + std::string(KeyNames[static_cast<std::size_t>(std::get<KeyEvent>(event).key)]) + ">";
 		}
 		return result;
 	}
@@ -291,17 +291,42 @@ TEST(Win32Keyboard, CharactersAndKeysKeepOrder)
 {
 	TestWindow test;
 	REQUIRE(test.window != nullptr);
+	test.context.SetFocus(1);               // 글자를 치는 중이면 한 프레임에 모두 처리한다
 	test.SendKey(WM_CHAR, L'a');
 	test.SendKey(WM_KEYDOWN, VK_LEFT);
 	test.SendKey(WM_CHAR, 0xD55C);          // 한
 	test.SendKey(WM_CHAR, 0xD83D);          // 이모지는 두 번에 나뉘어 온다
 	test.SendKey(WM_CHAR, 0xDE00);
-	test.SendKey(WM_KEYDOWN, VK_F5);        // 쓰지 않는 키
+	test.SendKey(WM_KEYDOWN, VK_F5);
+	test.SendKey(WM_KEYDOWN, VK_F13);       // 쓰지 않는 키
 	test.SendKey(WM_CHAR, 0xDE00);          // 짝이 없는 뒤쪽 절반
 	test.SendKey(WM_KEYDOWN, VK_BACK);
 	test.SendKey(WM_CHAR, 8);               // TranslateMessage가 만드는 제어 문자
-	CHECK(Describe(test.Frame()) == "a<0>\xED\x95\x9C\xF0\x9F\x98\x80<6>");
+	CHECK(Describe(test.Frame()) == "a<Left>\xED\x95\x9C\xF0\x9F\x98\x80<F5><Backspace>");
 	CHECK(test.Frame().keyboard.empty());
+}
+
+TEST(Win32Keyboard, EveryKeyIsMapped)
+{
+	constexpr WPARAM Keys[] =
+	{
+		VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_INSERT, VK_BACK, VK_DELETE, VK_RETURN, VK_ESCAPE, VK_TAB, VK_SPACE,
+		'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+		'0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+		VK_F1, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10, VK_F11, VK_F12,
+		VK_OEM_MINUS, VK_OEM_PLUS, VK_OEM_4, VK_OEM_6, VK_OEM_5, VK_OEM_1, VK_OEM_7, VK_OEM_3, VK_OEM_COMMA, VK_OEM_PERIOD, VK_OEM_2,
+	};
+	static_assert(std::size(Keys) == static_cast<std::size_t>(Key::Count));
+	TestWindow test;
+	REQUIRE(test.window != nullptr);
+	for (std::size_t i = 0; i < std::size(Keys); ++i)
+	{
+		(void)test.platform.HandleMessage(test.window, i % 2 == 0 ? WM_KEYDOWN : WM_SYSKEYDOWN, Keys[i], i % 3 == 0 ? 1 << 30 : 0);
+		const InputState& input = test.Frame();
+		REQUIRE(input.keyboard.size() == 1);
+		const KeyEvent event = std::get<KeyEvent>(input.keyboard[0]);
+		CHECK(event.key == static_cast<Key>(i) && event.repeated == (i % 3 == 0));
+	}
 }
 
 TEST(Win32Keyboard, ReadsModifiers)

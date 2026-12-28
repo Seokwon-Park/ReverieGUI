@@ -31,12 +31,17 @@ namespace Reverie
 
 	inline constexpr std::size_t MouseButtonCount = static_cast<std::size_t>(MouseButton::Count);
 
-	// 위젯이 쓰는 키만 있다. 글자는 키가 아니라 Context::AddCharacter로 들어온다.
+	// 위젯과 단축키가 쓰는 키. 입력한 글자는 키가 아니라 Context::AddCharacter로 들어온다.
+	// 이름은 Shortcut.h의 KeyNames에 같은 순서로 있다.
 	enum class Key : std::uint8_t
 	{
-		Left, Right, Up, Down, Home, End,
-		Backspace, Delete, Enter, Escape, Tab,
-		A, C, V, X, Y, Z    // Ctrl과 함께 쓰는 것
+		Left, Right, Up, Down, Home, End, PageUp, PageDown,
+		Insert, Backspace, Delete, Enter, Escape, Tab, Space,
+		A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+		D0, D1, D2, D3, D4, D5, D6, D7, D8, D9,
+		F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+		Minus, Equal, LeftBracket, RightBracket, Backslash, Semicolon, Apostrophe, Grave, Comma, Period, Slash,    // 미국 배열의 자리
+		Count
 	};
 
 	struct KeyModifiers
@@ -44,6 +49,8 @@ namespace Reverie
 		bool ctrl = false;
 		bool shift = false;
 		bool alt = false;
+
+		[[nodiscard]] constexpr bool operator==(const KeyModifiers&) const = default;
 	};
 
 	// ---------------------------------------------------------------- 이벤트
@@ -54,7 +61,7 @@ namespace Reverie
 	struct MouseButtonEvent { MouseButton button; bool down; KeyModifiers modifiers; };
 	struct MouseCancelEvent {};
 	struct MouseWheelEvent { float steps; };
-	struct KeyEvent { Key key; KeyModifiers modifiers; };
+	struct KeyEvent { Key key; KeyModifiers modifiers; bool repeated = false; };    // repeated면 누르고 있어서 반복된 것이다
 	struct CharacterEvent { char32_t codepoint; };
 	struct CompositionEvent { std::string text; std::size_t cursor; };
 	struct WindowFocusEvent { bool focused; };

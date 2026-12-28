@@ -18,6 +18,7 @@
 #include "ReverieGUI/Font.h"
 #include "ReverieGUI/Input.h"
 #include "ReverieGUI/Layout.h"
+#include "ReverieGUI/Shortcut.h"
 #include "ReverieGUI/Theme.h"
 #include "ReverieGUI/Types.h"
 #include "ReverieGUI/WidgetId.h"
@@ -29,6 +30,7 @@ namespace Reverie
 	class DockTree;
 	struct DockNode;
 	struct MenuItemDesc;
+	struct TabsDesc;
 
 	// 운영체제의 클립보드. 글자는 UTF-8이다.
 	struct ClipboardAccess
@@ -43,6 +45,16 @@ namespace Reverie
 		bool hovered = false;   // 마우스가 위에 있다. 겹친 위젯 중 맨 위 하나만 true
 		bool held = false;      // 이 위젯에서 누른 채로 있다. 마우스가 밖으로 나가도 유지된다
 		bool clicked = false;   // 안에서 누르고 안에서 뗐다. 한 프레임만 true
+
+		// ControlBehavior만 채운다
+		bool focused = false;     // 키보드로 고른 위젯이다. 마우스를 쓰는 동안에는 false다
+		bool activated = false;   // 이번 프레임에 Enter나 Space를 눌렀다. clicked도 true다
+	};
+
+	struct ControlDesc
+	{
+		bool row = false;         // 목록의 한 줄. Tab은 목록에 한 번만 멈추고 줄 사이는 방향키로 옮긴다
+		bool selected = false;    // 고른 줄. Tab으로 목록에 들어가면 여기부터 시작한다
 	};
 
 	// 앱의 창 밖으로 나가서 자기만의 OS 창이 필요한 것 하나. 창뿐 아니라 팝업과 툴팁도 될 수 있다.
@@ -92,7 +104,7 @@ namespace Reverie
 		void AddMouseButton(MouseButton _button, bool _down, KeyModifiers _modifiers = {});
 		void AddMouseCancel();                                   // 포커스를 잃는 등으로 뗌을 받을 수 없다. 클릭으로 치지 않는다
 		void AddMouseWheel(float _steps);                        // 위로 한 칸이 1. 정밀 휠은 소수로 온다
-		void AddKey(Key _key, KeyModifiers _modifiers = {});     // 누름과 자동 반복. 뗌은 알리지 않는다
+		void AddKey(Key _key, KeyModifiers _modifiers = {}, bool _repeated = false);    // 누름과 자동 반복. 뗌은 알리지 않는다
 		void AddCharacter(char32_t _codepoint);                  // 완성된 글자. 제어 문자는 무시한다
 		void AddComposition(std::string_view _text, std::size_t _cursor);    // 조합 중인 글자 전체. 비어 있으면 조합이 끝났다
 		void AddWindowFocus(bool _focused);
@@ -146,26 +158,52 @@ namespace Reverie
 		// 나중에 부른 위젯이 위에 있는 것으로 본다. 그리는 순서와 같다.
 		[[nodiscard]] ButtonState ButtonBehavior(WidgetId _id, const Rect& _rect);
 
-		// 키보드 포커스. 키보드 입력은 포커스가 있는 위젯 하나만 받는다.
-		// 위젯을 누르거나 Tab을 누르면 옮겨 가고, 다른 곳을 누르거나 그 위젯이 사라지면 풀린다.
-		// 앱이 정할 때는 위젯이 나타나기 한 프레임 전에 불러도 된다. InvalidWidgetId면 푼다.
+		// ButtonBehavior에 키보드를 더한 것. 키보드로도 쓸 수 있어야 하는 위젯은 이것을 부른다.
+		// 포커스가 있을 때 Enter나 Space를 누르면 클릭한 것과 같다. 포커스의 테두리는 Context가 그린다.
+		[[nodiscard]] ButtonState ControlBehavior(WidgetId _id, const Rect& _rect, const ControlDesc& _desc = {});
+
+		// 키보드 포커스. 키보드 입력은 포커스가 있는 위젯 하나만 받는다. 어느 위젯인지는 테두리로 보이고, 마우스로 누르면 테두리만 사라진다.
+		//   Tab, Shift+Tab            같은 창의 다음, 이전 위젯. 부른 순서가 Tab 순서다
+		//   방향키                    그 방향의 가까운 위젯. 트리에서는 옮겨 간 줄을 고르고, 좌우로 펼치거나 접는다
+		//   Home, End, PageUp, PageDown  같은 스크롤 영역 안에서 멀리 옮긴다
+		//   Enter, Space              누르기. 글자를 치는 칸은 Enter로 편집을 시작한다
+		//   Esc                       팝업을 닫거나, 편집을 취소하거나, 테두리를 지운다
+		//   Ctrl+Tab, Ctrl+Shift+Tab  다음, 이전 창
+		//   F10                       메뉴 바로 갔다가 돌아온다
+		// 글자를 치는 동안에는 Tab, Ctrl+Tab, F10만 쓰고 나머지는 편집에 쓴다.
+		// 게임 화면에 겹친 UI처럼 키보드를 앱이 써야 하면 끈다. 꺼도 글자를 치는 칸은 그대로 동작하고 Tab은 그 칸들 사이만 돈다.
+		void SetKeyboardNavigation(bool _enabled);
+
+		// 앱이 포커스를 옮긴다. 위젯이 나타나기 한 프레임 전에 불러도 된다. 글자를 치는 칸이면 편집을 시작한다. InvalidWidgetId면 푼다.
 		void SetFocus(WidgetId _id);
 		[[nodiscard]] WidgetId GetFocusId() const { return focusId; }
 
-		// 키보드를 받는 위젯이 매 프레임 부른다. 포커스가 있으면 true. 부른 순서가 Tab 순서다.
-		// Tab은 같은 창 안에서만 돈다.
+		// 글자를 치는 위젯이 매 프레임 부른다. 편집하는 중이면 true.
 		[[nodiscard]] bool FocusBehavior(WidgetId _id);
+		void EndTextInput();    // 편집을 끝낸다. 포커스는 남는다
+		[[nodiscard]] bool IsEditing(WidgetId _id) const { return editing && focusId == _id; }
 
-		// 글자를 입력받는 중이면 true. 앱은 이때 키보드 단축키를 처리하지 않는 것이 좋다.
-		[[nodiscard]] bool WantsTextInput() const { return focusId != InvalidWidgetId; }
+		// 포커스가 있는 위젯이 Enter와 Space가 아닌 키를 쓸 때 부른다. 이번 프레임에 눌렀으면 함께 누른 키를 돌려주고, 그 키로 포커스를 옮기지 않는다.
+		// Ctrl이나 Alt와 함께 누른 것은 값이 없다. ControlBehavior나 FocusBehavior 뒤에 부른다.
+		[[nodiscard]] std::optional<KeyModifiers> TakeKey(WidgetId _id, Key _key);
+
+		// 단축키. 이번 프레임에 눌렀으면 true이고, 같은 키를 다음에 묻는 쪽은 false를 받는다. 매 프레임 부른다.
+		// WindowScope 안에서 부르면 그 창이 활성일 때만 받고, 밖에서 부르면 언제나 받는다.
+		// 팝업이 떠 있거나, 글자를 치는 중에 편집에 쓰는 키면 false다. 그래서 편집하는 중에도 Ctrl+S는 받지만 Delete는 받지 않는다.
+		// _repeats면 누르고 있는 동안 반복해서 받는다.
+		//   if (context.TakeShortcut("Ctrl+S")) Save();
+		[[nodiscard]] bool TakeShortcut(const Shortcut& _shortcut, bool _repeats = false);
+
+		// 글자를 입력받는 중이면 true. TakeShortcut을 쓰지 않는 앱은 이때 단축키를 처리하지 않는 것이 좋다.
+		[[nodiscard]] bool WantsTextInput() const { return editing && focusId != InvalidWidgetId; }
 
 		// UI를 다른 것 위에 겹쳐 그리는 앱이 입력을 나눌 때 쓴다. true면 앱은 그 입력을 처리하지 않는다. 프레임 밖에서 부른다.
 		// _position(화면 픽셀)에 창이나 위젯이 있다. 주지 않으면 지금 마우스가 있는 곳이다. 팝업이 떠 있으면 바깥을 눌러 닫을 수 있으므로 어디든 true다.
 		// 누르고 있는 동안에는 부르지 말고 누른 순간의 결과를 뗄 때까지 쓴다.
 		[[nodiscard]] bool WantsMouse(Vec2 _position) const { return IsOnUI({ _position.x / pixels.scale, _position.y / pixels.scale }); }
 		[[nodiscard]] bool WantsMouse() const { return IsOnUI(input.mousePosition); }
-		// Esc는 팝업을 닫거나 끌기를 취소하는 데도 쓴다
-		[[nodiscard]] bool WantsKey(Key _key) const { return WantsTextInput() || (_key == Key::Escape && (!popups.empty() || activeId != InvalidWidgetId)); }
+		// 글자를 치거나 포커스를 옮기는 데 쓸 키면 true. TakeShortcut으로 받을 키는 알 수 없으므로 앱에도 간다
+		[[nodiscard]] bool WantsKey(Key _key, KeyModifiers _modifiers = {}) const;
 
 		// 커서의 위치. 백엔드가 한자 후보 창을 띄울 곳으로 쓴다. 읽는 값은 화면 픽셀이다.
 		[[nodiscard]] Rect GetCaretRect() const { return pixels.ToPixels(caretRect); }
@@ -255,6 +293,7 @@ namespace Reverie
 
 		// 레이아웃에 놓인 위젯용. 지난 프레임의 위치로 판정하므로 처음 나타난 프레임에는 반응하지 않는다.
 		[[nodiscard]] ButtonState ButtonBehavior(WidgetId _id);
+		[[nodiscard]] ButtonState ControlBehavior(WidgetId _id, const ControlDesc& _desc = {});
 
 		// 누르고 있는 위젯이 뗄 때까지 값 하나를 기억하는 곳. 누르는 순간 0이 된다.
 		// GetActiveId()가 자기 ID일 때만 쓴다.
@@ -284,6 +323,7 @@ namespace Reverie
 		friend bool ColorEdit(Context& _context, std::string_view _label, std::span<float, 3> _rgb, Size _width);
 		friend void Tooltip(Context& _context, std::string_view _text);
 		friend void DockSpace(Context& _context);
+		friend bool Tabs(Context& _context, std::string_view _label, int& _index, std::span<const std::string_view> _names, const TabsDesc& _desc);
 
 		static constexpr WidgetId TooltipId = HashId("##ReverieTooltip", InvalidWidgetId);
 		static constexpr WidgetId DragLabelId = HashId("##ReverieDragLabel", InvalidWidgetId);
@@ -301,13 +341,37 @@ namespace Reverie
 			bool          detached = false;     // 자기만의 OS 창에 그린다
 			std::string   title;                // 다른 창이 그리는 탭에 쓴다
 			std::uint64_t lastFrame = 0;        // 마지막으로 불린 프레임
+			std::uint32_t serial = 0;           // 처음 열린 순서. Ctrl+Tab은 이 순서로 돈다
+			WidgetId      lastFocus = InvalidWidgetId;    // Ctrl+Tab으로 돌아오면 여기로 간다
 			DrawList      drawList;
 		};
 
+		// 이번 프레임에 불린, 키보드를 받을 수 있는 위젯
 		struct FocusEntry
 		{
+			WidgetId            id = InvalidWidgetId;
+			WidgetId            window = InvalidWidgetId;
+			WidgetId            scroll = InvalidWidgetId;     // 가장 안쪽의 ScrollScope
+			WidgetId            menuBar = InvalidWidgetId;    // 메뉴 바의 제목이면 그 메뉴 바
+			std::optional<Rect> rect;                         // 레이아웃 밖에 놓인 위젯만
+			bool                text = false;
+			bool                row = false;
+			bool                selected = false;
+
+			[[nodiscard]] bool IsSameList(const FocusEntry& _other) const { return row && _other.row && window == _other.window && scroll == _other.scroll; }
+		};
+
+		struct FocusTarget
+		{
 			WidgetId id = InvalidWidgetId;
-			WidgetId window = InvalidWidgetId;
+			bool     editing = false;
+		};
+
+		// 키보드로 연 팝업이 닫히면 돌아갈 곳
+		struct FocusReturn
+		{
+			WidgetId    popup = InvalidWidgetId;
+			FocusTarget target;
 		};
 
 		struct PopupState
@@ -317,6 +381,7 @@ namespace Reverie
 			std::uint64_t openedFrame = 0;
 			WidgetId      menuBar = InvalidWidgetId;    // 메뉴 바의 제목이 열었으면 그 메뉴 바
 			bool          submenu = false;              // anchor의 옆에 뜨고, 부모를 눌러도 닫히지 않는다
+			bool          takesFocus = false;           // 키보드로 열었다. 내용이 나타나면 포커스가 들어간다
 		};
 
 		struct DragState
@@ -371,6 +436,25 @@ namespace Reverie
 		void UpdateClickCount();
 		void UpdateDrag();
 		void UpdateFocus();
+		void HandleFocusKey();
+		void MoveFocus(const FocusTarget& _target);    // 키보드로 옮긴다
+		void StepFocus(bool _backward);                // Tab
+		void StepWindow(bool _backward);               // Ctrl+Tab
+		void StepMenu(bool _backward);                 // 메뉴 바의 옆 메뉴를 연다
+		void EnterMenuBar();
+		void LeaveMenuBar();
+		void MoveFocusByKey(Key _key);
+		void FocusPopup(WidgetId _id);                 // 키보드로 연 팝업. 닫히면 지금 포커스로 돌아온다
+		void UpdatePopupFocus();
+		void UpdateWindowFocus();
+		void ReplaceLostFocus();
+		void DrawFocusMark();
+		[[nodiscard]] const FocusEntry* FindFocusEntry(WidgetId _id) const;
+		[[nodiscard]] const FocusEntry* FindFirstFocus(WidgetId _window, bool _last = false) const;    // 목록이면 고른 줄
+		[[nodiscard]] const FocusEntry* FindFocusToward(const FocusEntry& _from, Key _key) const;
+		[[nodiscard]] std::optional<LayoutRect> GetFocusRect(const FocusEntry& _entry) const;
+		[[nodiscard]] FocusEntry MakeFocusEntry(WidgetId _id) const;
+		[[nodiscard]] bool HasFocusArrived(WidgetId _id) const { return arrivedId == _id && arrivedFrame == frameCount; }
 		void UpdateDropTarget();
 		void BeginWindowMove(WidgetId _id, const Rect& _grab);    // _grab은 누른 제목 줄이나 탭
 		void UpdateWindowMove();
@@ -411,7 +495,23 @@ namespace Reverie
 		Vec2   lastPressPosition;
 		bool   dragging = false;        // 마지막으로 누른 뒤 3픽셀 넘게 움직였다
 
+		bool                        navigation = true;
 		WidgetId                    focusId = InvalidWidgetId;
+		bool                        editing = false;        // 포커스가 있는 칸에 글자를 치는 중이다
+		bool                        wasEditing = false;     // 이번 프레임을 시작할 때 그랬다
+		bool                        focusVisible = false;   // 키보드로 옮겼다. 마우스로 누르면 꺼진다
+		WidgetId                    arrivedId = InvalidWidgetId;    // 방향키로 막 옮겨 간 위젯과, 그것을 알릴 프레임
+		std::uint64_t               arrivedFrame = 0;
+		Rect                        lostRect;               // 포커스가 있던 위젯이 사라졌을 때 가까운 것을 찾는다
+		FocusEntry                  lostEntry;
+		WidgetId                    currentScroll = InvalidWidgetId;    // 지금 열려 있는 가장 안쪽의 ScrollScope
+		WidgetId                    enteredWindow = InvalidWidgetId;    // Ctrl+Tab으로 온 창. 내용이 나타나면 포커스가 들어간다
+		std::uint32_t               windowSerial = 0;
+		std::vector<FocusReturn>    focusReturns;           // 부모에서 자식으로
+		FocusTarget                 beforeMenu;             // F10을 누르기 전의 포커스
+		bool                        keyTaken = false;       // 이번 프레임에 위젯이 키를 썼다. 이때 연 팝업은 키보드로 연 것이다
+		bool                        popupBacked = false;    // 이번 프레임에 Esc나 왼쪽 키로 팝업 하나만 닫았다
+		bool                        mouseIgnored = false;   // 키보드로 팝업을 쓰고 있다. 마우스가 움직일 때까지 그 아래의 것이 반응하지 않는다
 		bool                        focusSeen = false;    // focus 위젯이 이번 프레임에도 불렸는지
 		bool                        focusIsNew = false;   // 막 정해져서 위젯이 아직 없을 수 있다
 		bool                        revealFocus = false;  // 클릭이 아닌 방법으로 옮겨 가서 화면 밖에 있을 수 있다

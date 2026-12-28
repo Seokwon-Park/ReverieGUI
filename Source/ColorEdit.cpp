@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 #include "ReverieGUI/Popup.h"
 #include "WidgetStyle.h"
@@ -60,7 +61,7 @@ namespace Reverie
 		// 누르거나 끄는 동안 상자 안에서의 위치. 0~1이고 밖으로 나가면 가장자리에 멈춘다.
 		std::optional<Vec2> DragInside(Context& _context, WidgetId _id)
 		{
-			(void)_context.ButtonBehavior(_id);
+			(void)_context.ControlBehavior(_id);
 			const std::optional<LayoutRect> last = _context.GetLayoutRect(_id);
 			const InputState& input = _context.GetInput();
 			if (!last || last->rect.IsEmpty() || _context.GetActiveId() != _id)
@@ -68,6 +69,17 @@ namespace Reverie
 			if (!input.IsPressed(MouseButton::Left) && input.mouseDelta.x == 0.0f && input.mouseDelta.y == 0.0f)
 				return std::nullopt;
 			return Vec2{ std::clamp((input.mousePosition.x - last->rect.x) / last->rect.w, 0.0f, 1.0f), std::clamp((input.mousePosition.y - last->rect.y) / last->rect.h, 0.0f, 1.0f) };
+		}
+
+		// 방향키 하나로 움직이는 거리. 상자의 1%이고, Shift와 함께 누르면 10%다.
+		float TakeStep(Context& _context, WidgetId _id, Key _less, Key _more)
+		{
+			for (const auto& [key, step] : { std::pair{ _less, -0.01f }, std::pair{ _more, 0.01f } })
+			{
+				if (const std::optional<KeyModifiers> modifiers = _context.TakeKey(_id, key))
+					return modifiers->shift ? step * 10.0f : step;
+			}
+			return 0.0f;
 		}
 
 		// 어떤 색 위에서도 보이도록 흰 테두리를 검은 테두리로 감싼다
@@ -117,7 +129,9 @@ namespace Reverie
 			const WidgetId padId = _context.GetId("##Pad");
 			const WidgetId hueId = _context.GetId("##Hue");
 			const std::optional<Vec2> pad = DragInside(_context, padId);
+			const Vec2 padStep = { TakeStep(_context, padId, Key::Left, Key::Right), TakeStep(_context, padId, Key::Up, Key::Down) };
 			const std::optional<Vec2> hue = DragInside(_context, hueId);
+			const float hueStep = TakeStep(_context, hueId, Key::Up, Key::Down);
 			if (pad)
 			{
 				_hsv.saturation = pad->x;
@@ -125,6 +139,9 @@ namespace Reverie
 			}
 			if (hue)
 				_hsv.hue = hue->y;
+			_hsv.saturation = std::clamp(_hsv.saturation + padStep.x, 0.0f, 1.0f);
+			_hsv.value = std::clamp(_hsv.value - padStep.y, 0.0f, 1.0f);
+			_hsv.hue = std::clamp(_hsv.hue + hueStep, 0.0f, 1.0f);
 
 			const BoxScope row(_context, { .gap = _context.GetTheme().gap });
 			{
@@ -135,7 +152,7 @@ namespace Reverie
 				const BoxScope box(_context, { .width = Size::Fixed(HueWidth), .height = Size::Fixed(PadSize) }, hueId);
 				_context.SetBoxDrawing([value = _hsv.hue](DrawList& _draw, const Rect& _rect) { DrawHueBar(_draw, _rect, value); });
 			}
-			return pad || hue;
+			return pad || hue || padStep != Vec2{} || hueStep != 0.0f;
 		}
 	}
 
@@ -178,7 +195,7 @@ namespace Reverie
 
 		const WidgetId swatchId = _context.GetId("##Swatch");
 		const WidgetId popupId = _context.GetId(PopupName);
-		if (_context.ButtonBehavior(swatchId).clicked)
+		if (_context.ControlBehavior(swatchId).clicked)
 			_context.OpenPopup(popupId, _context.GetLayoutRect(swatchId).value_or(LayoutRect{}).rect);
 		{
 			const BoxScope swatch(_context,

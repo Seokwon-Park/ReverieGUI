@@ -66,14 +66,14 @@ namespace Reverie
 					_context.SetBoxDrawing([color = theme.text](DrawList& _draw, const Rect& _rect) { DrawCheck(_draw, _rect, color); });
 			}
 			Text(_context, GetVisiblePart(_label), _desc.enabled ? theme.text : theme.textDim);
-			if (_desc.shortcut.empty() && !_arrow)
+			if (_desc.shortcut.IsEmpty() && !_arrow)
 				return;
 
 			{
 				const BoxScope space(_context, { .width = Size::Grow(1.0f, theme.gap * 2.0f) });
 			}
-			if (!_desc.shortcut.empty())
-				Text(_context, _desc.shortcut, theme.textDim);
+			if (!_desc.shortcut.IsEmpty())
+				Text(_context, ToText(_desc.shortcut), theme.textDim);
 			if (_arrow)
 			{
 				const BoxScope arrow(_context, { .width = Size::Fixed(4.0f), .height = Size::Grow() });
@@ -130,9 +130,9 @@ namespace Reverie
 	{
 		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
-		const ButtonState state = _context.ButtonBehavior(id);
+		const ButtonState state = _context.ControlBehavior(id, { .row = true, .selected = _selected });
 
-		const Color background = state.hovered || state.held ? theme.rowHovered : _selected ? theme.selection : Transparent;
+		const Color background = state.hovered || state.held || state.focused ? theme.rowHovered : _selected ? theme.selection : Transparent;
 		const BoxScope row(_context,
 		{
 			.width = Size::Grow(),
@@ -147,13 +147,13 @@ namespace Reverie
 	bool MenuItem(Context& _context, std::string_view _label, const MenuItemDesc& _desc)
 	{
 		const WidgetId id = _context.GetId(_label);
-		const ButtonState state = _desc.enabled ? _context.ButtonBehavior(id) : ButtonState{};
+		const ButtonState state = _desc.enabled ? _context.ControlBehavior(id, { .row = true }) : ButtonState{};
 		if (state.hovered && _context.hoveredTime >= _context.GetTheme().submenuDelay)
 			_context.CloseSubmenu();
 		if (state.clicked)
 			_context.CloseAllPopups();
 
-		AddMenuRow(_context, id, _label, _desc, state.hovered || state.held, false);
+		AddMenuRow(_context, id, _label, _desc, state.hovered || state.held || state.focused, false);
 		return state.clicked;
 	}
 
@@ -208,19 +208,19 @@ namespace Reverie
 	void MenuScope::AddTitle(std::string_view _label, bool _enabled)
 	{
 		const InputState& input = context.GetInput();
-		const ButtonState state = _enabled ? context.ButtonBehavior(id) : ButtonState{};
+		const ButtonState state = _enabled ? context.ControlBehavior(id, { .row = true }) : ButtonState{};
 		const std::optional<LayoutRect> last = context.GetLayoutRect(id);
 
 		// 열려 있는 메뉴가 밖의 입력을 막으므로 ButtonBehavior는 다른 제목에 올라온 마우스를 모른다
 		const bool barOpen = !context.popups.empty() && context.popups.front().menuBar == context.currentMenuBar;
-		const bool mouseOver = _enabled && last && input.mouseInside && context.mouseTarget.blocked
+		const bool mouseOver = _enabled && last && input.mouseInside && context.mouseTarget.blocked && !context.mouseIgnored
 			&& context.FindWindowAt(input.mousePosition, context.frameCount - 1) == context.currentWindow && last->visible.Contains(input.mousePosition);
 		const bool pressed = context.GetActiveId() == id && input.IsPressed(MouseButton::Left);
-		if (last && (pressed || (barOpen && mouseOver)))
+		if (last && (pressed || (barOpen && mouseOver) || state.activated || context.TakeKey(id, Key::Down)))
 			Open(last->rect, false);
 
 		const Theme& theme = context.GetTheme();
-		const bool highlighted = state.hovered || context.IsPopupOpen(popupId);
+		const bool highlighted = state.hovered || state.focused || context.IsPopupOpen(popupId);
 		const BoxScope title(context,
 		{
 			.height = Size::Fixed(GetControlHeight(context)),
@@ -233,22 +233,26 @@ namespace Reverie
 
 	void MenuScope::AddRow(std::string_view _label, bool _enabled)
 	{
-		const ButtonState state = _enabled ? context.ButtonBehavior(id) : ButtonState{};
+		const ButtonState state = _enabled ? context.ControlBehavior(id, { .row = true }) : ButtonState{};
 		const bool pressed = context.GetActiveId() == id && context.GetInput().IsPressed(MouseButton::Left);
 		const bool rested = state.hovered && context.hoveredTime >= context.GetTheme().submenuDelay;
-		if (const std::optional<LayoutRect> last = context.GetLayoutRect(id); last && (pressed || rested))
+		if (const std::optional<LayoutRect> last = context.GetLayoutRect(id); last && (pressed || rested || state.activated || context.TakeKey(id, Key::Right)))
 		{
 			// 줄이 아니라 부모 메뉴의 옆에 붙인다
 			const Rect& parent = context.windows.at(context.currentWindow).shown;
 			Open({ parent.x, last->rect.y, parent.w, last->rect.h }, true);
 		}
-		AddMenuRow(context, id, _label, { .enabled = _enabled }, state.hovered || state.held || context.IsPopupOpen(popupId), true);
+		AddMenuRow(context, id, _label, { .enabled = _enabled }, state.hovered || state.held || state.focused || context.IsPopupOpen(popupId), true);
 	}
 
 	void MenuScope::Open(const Rect& _anchor, bool _submenu)
 	{
 		if (context.IsPopupOpen(popupId))
+		{
+			if (context.keyTaken)
+				context.FocusPopup(popupId);    // 마우스로 이미 열린 메뉴에 키보드로 들어간다
 			return;
+		}
 		context.OpenPopup(popupId, _anchor);
 		context.popups.back().menuBar = _submenu ? InvalidWidgetId : context.currentMenuBar;
 		context.popups.back().submenu = _submenu;
@@ -268,11 +272,11 @@ namespace Reverie
 		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
 		const WidgetId popupId = HashId(PopupName, id);
-		const ButtonState state = _context.ButtonBehavior(id);
+		const ButtonState state = _context.ControlBehavior(id);
 		const std::optional<LayoutRect> last = _context.GetLayoutRect(id);
 		bool changed = false;
 
-		if (last && _context.GetActiveId() == id && _context.GetInput().IsPressed(MouseButton::Left))
+		if (last && (state.activated || (_context.GetActiveId() == id && _context.GetInput().IsPressed(MouseButton::Left))))
 		{
 			_context.OpenPopup(popupId, last->rect);
 

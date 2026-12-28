@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #include "ReverieGUI/Context.h"
 #include "WidgetStyle.h"
@@ -22,11 +23,18 @@ namespace Reverie
 		for (int i = 0; i < count; ++i)
 		{
 			const WidgetId id = _context.GetId(static_cast<std::uint64_t>(i));
-			const ButtonState state = _context.ButtonBehavior(id);
+			const ButtonState state = i == before ? _context.ControlBehavior(id) : _context.ButtonBehavior(id);    // Tab은 고른 탭에만 멈춘다
 			if (state.hovered || state.held)
 				highlighted = i;
 			if (_context.GetActiveId() == id && _context.GetInput().IsPressed(MouseButton::Left))
 				_index = i;
+			for (const auto& [key, next] : { std::pair{ Key::Left, i - 1 }, std::pair{ Key::Right, i + 1 } })
+			{
+				if (i != before || next < 0 || next >= count || !_context.TakeKey(id, key))
+					continue;
+				_index = next;
+				_context.MoveFocus({ _context.GetId(static_cast<std::uint64_t>(next)) });
+			}
 		}
 
 		{

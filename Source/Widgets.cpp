@@ -65,6 +65,17 @@ namespace Reverie
 			return changed;
 		}
 
+		// 포커스가 있는 숫자 칸에서 왼쪽 키를 누르면 -1, 오른쪽 키를 누르면 1. Shift와 함께 누르면 열 배다.
+		double TakeSteps(Context& _context, WidgetId _id)
+		{
+			for (const auto& [key, step] : { std::pair{ Key::Left, -1.0 }, std::pair{ Key::Right, 1.0 } })
+			{
+				if (const std::optional<KeyModifiers> modifiers = _context.TakeKey(_id, key))
+					return modifiers->shift ? step * 10.0 : step;
+			}
+			return 0.0;
+		}
+
 		// 화면에 보일 숫자. 메모리를 잡지 않고, 로캘과 상관없이 소수점은 항상 '.'이다.
 		class NumberText
 		{
@@ -110,7 +121,7 @@ namespace Reverie
 					continue;
 				}
 
-				const auto& [key, modifiers] = std::get<KeyEvent>(event);
+				const auto& [key, modifiers, repeated] = std::get<KeyEvent>(event);
 				if (modifiers.alt)
 					continue;
 				const bool shift = modifiers.shift;
@@ -130,12 +141,12 @@ namespace Reverie
 
 				case Key::Enter:
 					result.submitted = true;
-					_context.SetFocus(InvalidWidgetId);
+					_context.EndTextInput();
 					return result;
 				case Key::Escape:
 					result.changed = _text != _editor.GetOriginal();
 					_text = _editor.GetOriginal();
-					_context.SetFocus(InvalidWidgetId);
+					_context.EndTextInput();
 					return result;
 				case Key::Tab:
 					break;    // Context가 포커스를 옮긴다
@@ -270,7 +281,7 @@ namespace Reverie
 			}
 
 			InputTextResult result = EditText(_context, editor, _text, _maxLength);
-			if (!input.composition.empty() && _context.GetFocusId() == _id)
+			if (!input.composition.empty() && _context.IsEditing(_id))
 				result.changed |= editor.DeleteSelection(_text);    // 조합하는 글자가 선택을 대신한다
 			return result;
 		}
@@ -365,6 +376,7 @@ namespace Reverie
 		, focusBegin(_context.focusOrder.size())
 		, stickToEnd(_desc.stickToEnd)
 		, barInset(_desc.style.rounding * 0.5f)
+		, outerScroll(std::exchange(_context.currentScroll, id))
 	{
 		// 바깥 상자 안에 [내용 | 스크롤바]를 놓는다. 밀려 올라간 내용이 테두리를 덮지 않게 그만큼 띄운다.
 		BoxStyle style = _desc.style;
@@ -414,6 +426,7 @@ namespace Reverie
 		if (stickToEnd && offset == before && before >= maxOffset - 0.5f)
 			offset = Size::Unlimited;
 
+		context.currentScroll = outerScroll;
 		context.layout->SetScroll(offset);
 		context.CloseBox();
 		if (maxOffset > 0.0f)
@@ -454,7 +467,7 @@ namespace Reverie
 			_offset = next;
 		}
 
-		// Tab으로 간 위젯이 가려져 있으면 보이는 만큼만 민다
+		// 키보드로 간 위젯이 가려져 있으면 보이는 만큼만 민다
 		const auto begin = context.focusOrder.begin() + static_cast<std::ptrdiff_t>(focusBegin);
 		const auto focused = std::ranges::find(begin, context.focusOrder.end(), context.focusId, &Context::FocusEntry::id);
 		if (!context.revealFocus || focused == context.focusOrder.end() || focused->window != context.currentWindow)
@@ -528,7 +541,7 @@ namespace Reverie
 	{
 		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
-		const ButtonState state = _context.ButtonBehavior(id);
+		const ButtonState state = _context.ControlBehavior(id);
 
 		const BoxScope box(_context,
 		{
@@ -546,7 +559,7 @@ namespace Reverie
 	{
 		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
-		const ButtonState state = _context.ButtonBehavior(id);
+		const ButtonState state = _context.ControlBehavior(id);
 		if (state.clicked)
 			_value = !_value;
 
@@ -575,7 +588,7 @@ namespace Reverie
 
 		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
-		const ButtonState state = _context.ButtonBehavior(id);
+		const ButtonState state = _context.ControlBehavior(id);
 		bool changed = false;
 
 		const float trackHeight = theme.sliderTrackHeight;
@@ -585,6 +598,12 @@ namespace Reverie
 
 		if (const std::optional<double> ratio = DragHandle(_context, id, Direction::Row, handleSlot, getRatio()))
 			changed = SetFieldValue(_value, _desc.min + *ratio * range, _desc.min, _desc.max, _desc.decimals);
+		if (const double steps = TakeSteps(_context, id); steps != 0.0)
+			changed = SetFieldValue(_value, _desc.min + getRatio() * range + steps * std::max(range * 0.01, std::pow(10.0, -_desc.decimals)), _desc.min, _desc.max, _desc.decimals);
+		else if (_context.TakeKey(id, Key::Home))
+			changed = SetFieldValue(_value, _desc.min, _desc.min, _desc.max, _desc.decimals);
+		else if (_context.TakeKey(id, Key::End))
+			changed = SetFieldValue(_value, _desc.max, _desc.min, _desc.max, _desc.decimals);
 
 		const Size height = Size::Fixed(GetControlHeight(_context));
 		const BoxScope row(_context, { .width = _desc.width, .height = height, .gap = theme.gap, .alignY = Align::Center });
@@ -676,7 +695,13 @@ namespace Reverie
 				changed = SetFieldValue(_value, exact, _desc.min, _desc.max, _desc.decimals);
 			}
 		}
-		const bool editing = _context.GetFocusId() == id;
+		else if (const double steps = TakeSteps(_context, id); steps != 0.0)
+		{
+			// 1픽셀에 바뀌는 양이 보이는 자릿수보다 작아도 누를 때마다 바뀌어 보여야 한다
+			const double step = std::max(static_cast<double>(_desc.speed), std::pow(10.0, -_desc.decimals));
+			changed = SetFieldValue(_value, (std::isnan(_value) ? 0.0 : _value) + steps * step, _desc.min, _desc.max, _desc.decimals);
+		}
+		const bool editing = _context.IsEditing(id);
 		if (state.hovered || state.held)
 			_context.SetMouseCursor(editing ? MouseCursor::Text : MouseCursor::ResizeHorizontal);
 
@@ -710,7 +735,7 @@ namespace Reverie
 		InputTextResult result;
 		if (_context.FocusBehavior(id))
 			result = UpdateEditing(_context, id, _text, _desc.maxLength, pressed);
-		const bool editing = _context.GetFocusId() == id;
+		const bool editing = _context.IsEditing(id);
 		if (state.hovered || state.held)
 			_context.SetMouseCursor(MouseCursor::Text);
 
@@ -739,7 +764,7 @@ namespace Reverie
 	bool Button(Context& _context, std::string_view _label, const Rect& _rect)
 	{
 		const Theme& theme = _context.GetTheme();
-		const ButtonState state = _context.ButtonBehavior(_context.GetId(_label), _rect);
+		const ButtonState state = _context.ControlBehavior(_context.GetId(_label), _rect);
 
 		_context.GetDrawList().AddRectFilled(_rect, GetButtonColor(theme, state), theme.rounding);
 		_context.GetDrawList().AddRect(_rect, theme.border, theme.rounding, theme.borderThickness);

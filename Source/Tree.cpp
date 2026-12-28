@@ -24,7 +24,7 @@ namespace Reverie
 	{
 		const Theme& theme = context.GetTheme();
 		const InputState& input = context.GetInput();
-		const ButtonState state = context.ButtonBehavior(id);
+		const ButtonState state = context.ControlBehavior(id, { .row = true, .selected = _desc.selected });
 		const float left = theme.paddingX * 0.5f + theme.indent * static_cast<float>(context.treeDepth);
 		open = !_desc.leaf && context.IsExpanded(id, _desc.defaultOpen);
 
@@ -37,8 +37,21 @@ namespace Reverie
 			context.SetExpanded(id, open);
 			context.GetActiveValue() = 1.0;    // 떼도 고른 것으로 치지 않는다
 		}
-		clicked = state.clicked && context.GetActiveValue() == 0.0;
-		doubleClicked = clicked && input.mouseClickCount == 2;
+		const bool isMouseClick = state.clicked && !state.activated && context.GetActiveValue() == 0.0;
+		clicked = isMouseClick || state.activated || context.HasFocusArrived(id);    // 방향키로 옮기면 고른 것도 따라간다
+		doubleClicked = isMouseClick && input.mouseClickCount == 2;
+
+		if (!_desc.leaf && context.TakeKey(id, open ? Key::Left : Key::Right))
+		{
+			open = !open;
+			context.SetExpanded(id, open);
+		}
+		else if (const WidgetId parent = context.idStack.back(); context.treeDepth > 0 && context.GetLayoutRect(parent) && context.TakeKey(id, Key::Left))
+		{
+			context.MoveFocus({ parent });
+			context.arrivedId = parent;
+			context.arrivedFrame = context.frameCount + 1;
+		}
 
 		{
 			const Padding padding = GetRowPadding(theme);
@@ -79,9 +92,9 @@ namespace Reverie
 		, id(_context.GetId(_label))
 	{
 		const Theme& theme = context.GetTheme();
-		const ButtonState state = context.ButtonBehavior(id);
+		const ButtonState state = context.ControlBehavior(id);
 		open = context.IsExpanded(id, _desc.defaultOpen);
-		if (state.clicked)
+		if (state.clicked || context.TakeKey(id, open ? Key::Left : Key::Right))
 		{
 			open = !open;
 			context.SetExpanded(id, open);

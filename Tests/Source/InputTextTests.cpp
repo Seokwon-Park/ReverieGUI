@@ -108,7 +108,7 @@ namespace
 			return context.GetClipboardText();
 		}
 
-		bool IsFocused() const { return context.GetFocusId() == id; }
+		bool IsFocused() const { return context.IsEditing(id); }
 		float CaretX() const { return context.GetCaretRect().x; }
 	};
 }

@@ -70,7 +70,7 @@ namespace Reverie
 	};
 
 	// BoxScope처럼 쓰는 세로 상자. 내용이 넘치면 휠과 스크롤바로 움직인다.
-	// 겹쳐 있으면 마우스 아래의 가장 안쪽 것이 휠을 받는다. Tab으로 옮긴 포커스는 보이는 곳까지 따라간다.
+	// 겹쳐 있으면 마우스 아래의 가장 안쪽 것이 휠을 받는다. 키보드로 옮긴 포커스는 보이는 곳까지 따라간다.
 	// _name은 ID 범위도 되므로 서로 다른 영역에서는 같은 라벨을 써도 된다.
 	//   {
 	//       ScrollScope list(context, "Entities", { .gap = 2 });
@@ -94,6 +94,7 @@ namespace Reverie
 		std::size_t focusBegin;    // 안쪽 위젯이 Tab 순서에서 시작하는 곳
 		bool        stickToEnd;
 		float       barInset;      // 스크롤바가 둥근 모서리에 걸치지 않게 위아래로 띄우는 거리
+		WidgetId    outerScroll;   // 이 영역을 감싼 ScrollScope
 	};
 
 	// 색을 주지 않으면 Theme::text
@@ -139,9 +140,11 @@ namespace Reverie
 	};
 
 	// 누른 곳으로 손잡이가 온다. 손잡이를 잡았으면 움직일 때만 바뀐다.
+	// 키보드로는 좌우 키가 범위의 1%씩, Shift와 함께 누르면 10%씩 바꾸고 Home과 End가 양 끝으로 보낸다.
 	bool Slider(Context& _context, std::string_view _label, float& _value, const SliderDesc& _desc = {});
 
 	// 칸을 누른 채 좌우로 끌어 바꾼다. 더블클릭하거나 Ctrl을 누르고 클릭하거나 Tab으로 들어가면 숫자를 직접 친다.
+	// 방향키로 들어가면 좌우 키가 speed만큼씩, Shift와 함께 누르면 그 열 배씩 바꾸고 Enter가 편집을 시작한다.
 	// 치는 동안 _value도 바로 바뀐다. 숫자가 아닌 글자면 편집하기 전의 값이고, Esc도 그 값으로 되돌린다.
 	bool DragFloat(Context& _context, std::string_view _label, float& _value, const DragFloatDesc& _desc = {});
 
@@ -160,7 +163,7 @@ namespace Reverie
 		[[nodiscard]] explicit operator bool() const { return changed; }
 	};
 
-	// UTF-8 한 줄 입력. 누르거나 Tab으로 들어가면 편집을 시작하고 칠 때마다 _text를 바꾼다.
+	// UTF-8 한 줄 입력. 누르거나 Tab으로 들어가면 편집을 시작하고 칠 때마다 _text를 바꾼다. 방향키로 들어갔으면 Enter가 시작한다.
 	// Enter는 편집을 끝내고, Esc는 시작할 때의 글자로 되돌리고 끝낸다. 계속 입력받으려면
 	// submitted일 때 _context.SetFocus(_context.GetId(라벨))을 부른다.
 	// 조합 중인 한글은 화면에만 보이고 글자가 완성될 때 _text에 들어간다.

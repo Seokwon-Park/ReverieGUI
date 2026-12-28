@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "ReverieGUI/Layout.h"
+#include "ReverieGUI/Shortcut.h"
 #include "ReverieGUI/WidgetId.h"
 #include "ReverieGUI/Widgets.h"
 
@@ -52,7 +53,7 @@ namespace Reverie
 
 	struct MenuItemDesc
 	{
-		std::string_view shortcut;          // 오른쪽에 흐리게 보인다. 키 입력을 처리하지는 않는다
+		Shortcut         shortcut;          // 오른쪽에 흐리게 보인다. 메뉴가 닫혀 있어도 받아야 하므로 처리는 Context::TakeShortcut으로 따로 한다
 		bool             checked = false;
 		bool             enabled = true;
 	};

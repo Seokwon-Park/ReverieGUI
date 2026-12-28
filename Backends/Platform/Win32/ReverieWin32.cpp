@@ -99,6 +99,15 @@ namespace Reverie
 
 		std::optional<Key> ToKey(WPARAM _virtualKey)
 		{
+			// 두 쪽 모두 이어진 순서다. 글자와 숫자의 가상 키는 그 글자의 코드와 같다
+			const auto advance = [&](Key _first, int _base) { return static_cast<Key>(static_cast<int>(_first) + static_cast<int>(_virtualKey) - _base); };
+			if (_virtualKey >= 'A' && _virtualKey <= 'Z')
+				return advance(Key::A, 'A');
+			if (_virtualKey >= '0' && _virtualKey <= '9')
+				return advance(Key::D0, '0');
+			if (_virtualKey >= VK_F1 && _virtualKey <= VK_F12)
+				return advance(Key::F1, VK_F1);
+
 			switch (_virtualKey)
 			{
 			case VK_LEFT: return Key::Left;
@@ -107,17 +116,26 @@ namespace Reverie
 			case VK_DOWN: return Key::Down;
 			case VK_HOME: return Key::Home;
 			case VK_END: return Key::End;
+			case VK_PRIOR: return Key::PageUp;
+			case VK_NEXT: return Key::PageDown;
+			case VK_INSERT: return Key::Insert;
 			case VK_BACK: return Key::Backspace;
 			case VK_DELETE: return Key::Delete;
 			case VK_RETURN: return Key::Enter;
 			case VK_ESCAPE: return Key::Escape;
 			case VK_TAB: return Key::Tab;
-			case 'A': return Key::A;
-			case 'C': return Key::C;
-			case 'V': return Key::V;
-			case 'X': return Key::X;
-			case 'Y': return Key::Y;
-			case 'Z': return Key::Z;
+			case VK_SPACE: return Key::Space;
+			case VK_OEM_MINUS: return Key::Minus;
+			case VK_OEM_PLUS: return Key::Equal;
+			case VK_OEM_4: return Key::LeftBracket;
+			case VK_OEM_6: return Key::RightBracket;
+			case VK_OEM_5: return Key::Backslash;
+			case VK_OEM_1: return Key::Semicolon;
+			case VK_OEM_7: return Key::Apostrophe;
+			case VK_OEM_3: return Key::Grave;
+			case VK_OEM_COMMA: return Key::Comma;
+			case VK_OEM_PERIOD: return Key::Period;
+			case VK_OEM_2: return Key::Slash;
 			default: return std::nullopt;    // 입력기가 가져간 키(VK_PROCESSKEY)도 여기로 온다
 			}
 		}
@@ -201,8 +219,11 @@ namespace Reverie
 
 		// 키를 떼는 것은 늘 앱에도 알린다. 글자를 입력하기 전부터 누르고 있던 키일 수 있다.
 		case WM_KEYDOWN: case WM_SYSKEYDOWN:
-			taken = _wParam == VK_ESCAPE ? context.WantsKey(Key::Escape) : context.WantsTextInput();
+		{
+			const std::optional<Key> key = ToKey(_wParam);
+			taken = key ? context.WantsKey(*key, GetModifiers()) : context.WantsTextInput();
 			break;
+		}
 		case WM_CHAR:
 			taken = context.WantsTextInput();
 			break;
@@ -247,9 +268,19 @@ namespace Reverie
 			ApplyCursor(_window);
 			return TRUE;
 
-		case WM_KEYDOWN:
+		// Alt와 함께 누른 키와 F10은 SYSKEY로 온다
+		case WM_KEYDOWN: case WM_SYSKEYDOWN:
 			if (const std::optional<Key> key = ToKey(_wParam))
-				context.AddKey(*key, GetModifiers());
+				context.AddKey(*key, GetModifiers(), (_lParam & (1 << 30)) != 0);
+			[[fallthrough]];
+		case WM_SYSKEYUP:
+			if (_wParam == VK_F10 && context.WantsKey(Key::F10))
+				return 0;    // DefWindowProc에 넘기면 창의 시스템 메뉴가 키보드를 가져간다
+			break;
+
+		case WM_SYSCHAR:
+			if (GetMenu(_window) == nullptr && _wParam != VK_SPACE)
+				return 0;    // Alt+글자. DefWindowProc에 넘기면 없는 메뉴를 찾다가 소리를 낸다
 			break;
 
 		case WM_CHAR:
@@ -338,7 +369,7 @@ namespace Reverie
 		}
 
 		// 앱이 포커스를 옮겼으면 조합하던 글자가 다른 위젯에 들어가지 않게 버린다
-		if (composing && context.GetFocusId() != composingId)
+		if (composing && !context.IsEditing(static_cast<WidgetId>(composingId)))
 			EndComposition(_window, false);
 
 		if (const bool wantsText = context.WantsTextInput() || _appWantsText; wantsText != inputMethodOn)

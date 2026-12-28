@@ -356,7 +356,7 @@ TEST(Popup, KeyboardFocusSurvivesMenu)
 	CHECK(desk.context.GetFocusId() == innerField);
 	desk.context.AddKey(Key::Escape);
 	desk.Frame();
-	CHECK(desk.context.IsPopupOpen(menu) && desk.context.GetFocusId() == InvalidWidgetId);
+	CHECK(desk.context.IsPopupOpen(menu) && !desk.context.WantsTextInput());
 	desk.context.AddKey(Key::Escape);
 	desk.Frame();
 	CHECK(!desk.context.IsPopupOpen(menu));

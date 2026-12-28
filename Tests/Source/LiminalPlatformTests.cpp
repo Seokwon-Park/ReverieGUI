@@ -207,7 +207,7 @@ TEST(Liminal, WheelAndFocus)
 
 namespace
 {
-	// 글자는 그대로, 키는 "<번호>"로 적는다
+	// 글자는 그대로, 키는 "<이름>"으로 적는다
 	std::string Describe(const InputState& _input)
 	{
 		std::string result;
@@ -216,7 +216,7 @@ namespace
 			if (const auto* character = std::get_if<CharacterEvent>(&event))
 				AppendUtf8(result, character->codepoint);
 			else
-				result += "<" + std::to_string(static_cast<int>(std::get<KeyEvent>(event).key)) + ">";
+				result += "<" + std::string(KeyNames[static_cast<std::size_t>(std::get<KeyEvent>(event).key)]) + ">";
 		}
 		return result;
 	}
@@ -225,15 +225,38 @@ namespace
 TEST(LiminalKeyboard, CharactersAndKeysKeepOrder)
 {
 	TestWindow test;
+	test.context.SetFocus(1);    // 글자를 치는 중이면 한 프레임에 모두 처리한다
 	test.SendText(U'a');
 	test.SendKey(Liminal::Key::Left);
 	test.SendText(U'한');
-	test.SendKey(Liminal::Key::F5);                                              // 쓰지 않는 키
+	test.SendKey(Liminal::Key::F5);
+	test.SendKey(Liminal::Key::F13);                                             // 쓰지 않는 키
 	test.SendKey(Liminal::Key::Backspace, Liminal::Mod::None, true);             // 입력기가 조합을 지우는 데 썼다
 	test.SendKey(Liminal::Key::Backspace);
 	test.SendKey(Liminal::Key::KP4, Liminal::Mod::NumLock);                      // 숫자 4는 글자로 따로 온다
 	test.SendKey(Liminal::Key::KP4);
-	CHECK(Describe(test.Frame()) == "a<0>한<6><0>");
+	CHECK(Describe(test.Frame()) == "a<Left>한<F5><Backspace><Left>");
+}
+
+TEST(LiminalKeyboard, EveryKeyIsMapped)
+{
+	using enum Liminal::Key;
+	constexpr Liminal::Key Keys[] =
+	{
+		Left, Right, Up, Down, Home, End, PageUp, PageDown, Insert, Backspace, Delete, Enter, Escape, Tab, Space,
+		A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9,
+		F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+		Minus, Equal, LeftBracket, RightBracket, Backslash, Semicolon, Apostrophe, Grave, Comma, Period, Slash,
+	};
+	static_assert(std::size(Keys) == static_cast<std::size_t>(Key::Count));
+	TestWindow test;
+	for (std::size_t i = 0; i < std::size(Keys); ++i)
+	{
+		test.SendKey(Keys[i]);
+		const InputState& input = test.Frame();
+		REQUIRE(input.keyboard.size() == 1);
+		CHECK(std::get<KeyEvent>(input.keyboard[0]).key == static_cast<Key>(i));
+	}
 }
 
 TEST(LiminalKeyboard, ReadsModifiers)

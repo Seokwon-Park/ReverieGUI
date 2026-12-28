@@ -8,6 +8,7 @@
 #include "ReverieGUI/Font.h"
 #include "ReverieGUI/DrawList.h"
 #include "ReverieGUI/Input.h"
+#include "ReverieGUI/Shortcut.h"
 #include "ReverieGUI/WidgetId.h"
 #include "ReverieGUI/Layout.h"
 #include "ReverieGUI/Theme.h"

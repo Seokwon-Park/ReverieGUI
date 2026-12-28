@@ -10,6 +10,7 @@
 #include "DockTree.h"
 #include "FontAtlas.h"
 #include "LayoutTree.h"
+#include "Navigation.h"
 #include "TextEditor.h"
 #include "ReverieGUI/Core.h"
 
@@ -80,7 +81,7 @@ namespace Reverie
 	void Context::AddMouseButton(MouseButton _button, bool _down, KeyModifiers _modifiers) { inputQueue.push_back(MouseButtonEvent{ _button, _down, _modifiers }); }
 	void Context::AddMouseCancel() { inputQueue.push_back(MouseCancelEvent{}); }
 	void Context::AddMouseWheel(float _steps) { inputQueue.push_back(MouseWheelEvent{ _steps }); }
-	void Context::AddKey(Key _key, KeyModifiers _modifiers) { inputQueue.push_back(KeyEvent{ _key, _modifiers }); }
+	void Context::AddKey(Key _key, KeyModifiers _modifiers, bool _repeated) { inputQueue.push_back(KeyEvent{ _key, _modifiers, _repeated }); }
 	void Context::AddWindowFocus(bool _focused) { inputQueue.push_back(WindowFocusEvent{ _focused }); }
 
 	void Context::AddCharacter(char32_t _codepoint)
@@ -111,7 +112,7 @@ namespace Reverie
 	//   누름 -> 이동    누른 위치가 아니라 옮긴 위치에서 누른 것이 된다
 	//   스크롤 -> 누름  마우스 아래의 위젯이 바뀌었으므로 이동과 같다. 창이 열리거나 움직였을 때도 그렇다
 	//   누름 <-> 글자   누르면 포커스가 옮겨 가므로 글자가 엉뚱한 위젯에 들어간다
-	//   Tab, Enter, Esc 뒤의 글자도 포커스가 옮겨 간 다음에 처리한다
+	//   포커스를 옮기는 키 뒤의 키와 글자도 포커스가 옮겨 간 다음에 처리한다
 	void Context::ProcessInputQueue()
 	{
 		input.mousePressed.fill(false);
@@ -157,6 +158,11 @@ namespace Reverie
 					continue;   // 이미 그 상태다
 				if (input.mousePressed[slot] || input.mouseReleased[slot] || (moved && button->down) || typed)
 					break;
+				if (button->down && mouseIgnored)
+				{
+					mouseIgnored = false;
+					contentMoved = true;    // 마우스 아래의 위젯을 다시 찾은 다음에 누른다
+				}
 				if (button->down && contentMoved && !pressWaited)
 				{
 					pressWaited = true;    // 매 프레임 움직이는 영역에서도 한 번만 미룬다
@@ -204,9 +210,12 @@ namespace Reverie
 				else if (const auto* key = std::get_if<KeyEvent>(&event))
 				{
 					input.keyboard.push_back(*key);
-					if (key->key == Key::Tab || key->key == Key::Enter || key->key == Key::Escape)
+					const bool isTyping = editing && key->key != Key::Tab && key->key != Key::Enter && key->key != Key::Escape && key->key != Key::F10;
+					if (!isTyping && IsNavigationKey(key->key))
 					{
-						++consumed;
+						// 버튼을 누른 Space가 그 버튼이 시작한 편집에 글자로 들어가지 않게 한다
+						const auto* next = !editing && key->key == Key::Space && consumed + 1 < inputQueue.size() ? std::get_if<CharacterEvent>(&inputQueue[consumed + 1]) : nullptr;
+						consumed += next != nullptr && next->codepoint == U' ' ? 2 : 1;
 						break;
 					}
 				}
@@ -214,6 +223,10 @@ namespace Reverie
 		}
 
 		inputQueue.erase(inputQueue.begin(), inputQueue.begin() + static_cast<std::ptrdiff_t>(consumed));
+		if (moved || input.mouseWheel != 0.0f)
+			mouseIgnored = false;
+		if (moved && !popups.empty())
+			focusVisible = false;    // 메뉴에서는 키보드와 마우스 중 마지막에 쓴 것 하나만 줄을 가리킨다
 		UpdateDrag();
 	}
 
@@ -287,6 +300,9 @@ namespace Reverie
 				input.keyboard.pop_back();
 			}
 		}
+		popupBacked = false;
+		keyTaken = false;
+		wasEditing = editing;
 		UpdateWindowMove();
 		UpdateMouseTarget();    // 지난 프레임의 focusOrder를 본다
 		UpdateDropTarget();
@@ -337,6 +353,7 @@ namespace Reverie
 		// 뗀 프레임까지는 active를 유지해야 위젯이 클릭을 알 수 있으므로 여기서 푼다.
 		// 누르고 있는 위젯이 화면에서 사라졌을 때도 푼다.
 		UpdateFocus();
+		DrawFocusMark();
 		const bool stays = nextHoveredId == hoveredId && std::ranges::find(input.mouseDown, true) == input.mouseDown.end();
 		hoveredTime = stays ? hoveredTime + deltaTime : 0.0f;
 		hoveredId = nextHoveredId;
@@ -450,65 +467,6 @@ namespace Reverie
 		return state;
 	}
 
-	// ---------------------------------------------------------------- 포커스
-
-	void Context::SetFocus(WidgetId _id)
-	{
-		if (focusId == _id)
-			return;
-		focusId = _id;
-		focusIsNew = true;
-		caretRect = {};
-		textEditor->End();   // 같은 위젯으로 돌아와도 처음부터 다시 시작한다
-	}
-
-	bool Context::FocusBehavior(WidgetId _id)
-	{
-		RV_ASSERT(inFrame && _id != InvalidWidgetId);
-		if (currentWindow != InvalidWidgetId && windows.at(currentWindow).behindTab)
-			return false;    // 보이지 않는 칸에 글자가 들어가면 안 된다
-		focusOrder.push_back({ _id, currentWindow });
-		if (focusId != _id)
-			return false;
-		focusSeen = true;
-		return true;
-	}
-
-	void Context::UpdateFocus()
-	{
-		const auto current = std::ranges::find(focusOrder, focusId, &FocusEntry::id);
-
-		// 편집하는 중에 연 메뉴를 누르거나 닫아도 편집하던 칸은 그대로 남는다
-		const bool onPopup = std::ranges::find(popups, mouseTarget.window, &PopupState::id) != popups.end();
-		const bool openedMenu = !popups.empty() && popups.front().menuBar != InvalidWidgetId && popups.front().openedFrame == frameCount;
-		const bool keepsFocus = mouseTarget.blocked || openedMenu || (onPopup && current != focusOrder.end() && current->window != mouseTarget.window);
-		if (input.IsPressed(MouseButton::Left) && activeId != focusId && !keepsFocus)
-			SetFocus(InvalidWidgetId);
-
-		if (current != focusOrder.end() && current->id == focusId && !input.keyboard.empty())
-		{
-			// Tab은 언제나 그 프레임의 마지막 이벤트다
-			const auto* key = std::get_if<KeyEvent>(&input.keyboard.back());
-			if (key != nullptr && key->key == Key::Tab && !key->modifiers.ctrl && !key->modifiers.alt)
-			{
-				// 한 바퀴를 돌면 자기 자신이 나오므로 반드시 멈춘다
-				const std::size_t count = focusOrder.size();
-				const std::size_t step = key->modifiers.shift ? count - 1 : 1;
-				const WidgetId window = current->window;
-				std::size_t index = static_cast<std::size_t>(current - focusOrder.begin());
-				do
-					index = (index + step) % count;
-				while (focusOrder[index].window != window);
-				SetFocus(focusOrder[index].id);
-			}
-		}
-
-		if (!focusSeen && !focusIsNew)
-			SetFocus(InvalidWidgetId);
-		revealFocus = focusIsNew && !input.IsPressed(MouseButton::Left);
-		focusIsNew = false;
-	}
-
 	// ---------------------------------------------------------------- 레이아웃
 
 	void Context::BeginLayout(std::string_view _name, const Rect& _rect, const BoxDesc& _root)
@@ -609,6 +567,15 @@ namespace Reverie
 		return ButtonBehavior(_id, found != layoutRects.end() ? found->second.visible : Rect{});
 	}
 
+	ButtonState Context::ControlBehavior(WidgetId _id, const ControlDesc& _desc)
+	{
+		const auto found = layoutRects.find(_id);
+		const ButtonState state = ControlBehavior(_id, found != layoutRects.end() ? found->second.visible : Rect{}, _desc);
+		if (!focusOrder.empty() && focusOrder.back().id == _id)
+			focusOrder.back().rect.reset();    // 레이아웃이 이번 프레임의 위치를 정한다
+		return state;
+	}
+
 	// ---------------------------------------------------------------- 창
 
 	std::optional<Rect> Context::GetWindowRect(WidgetId _id) const
@@ -647,6 +614,8 @@ namespace Reverie
 	{
 		if (!input.mouseInside)
 			return {};
+		if (mouseIgnored)
+			return { .blocked = true };
 		for (auto popup = popups.rbegin(); popup != popups.rend(); ++popup)
 		{
 			const auto window = windows.find(popup->id);
@@ -691,13 +660,14 @@ namespace Reverie
 		if (!popups.empty() && !input.keyboard.empty())
 		{
 			const auto* key = std::get_if<KeyEvent>(&input.keyboard.back());
-			const auto focus = std::ranges::find(focusOrder, focusId, &FocusEntry::id);
-			if (key != nullptr && key->key == Key::Escape && (focus == focusOrder.end() || focus->window != popups.back().id))
+			const FocusEntry* focus = FindFocusEntry(focusId);
+			if (key != nullptr && key->key == Key::Escape && !(editing && focus != nullptr && focus->window == popups.back().id))
 			{
 				// 하위 메뉴를 연 줄에 마우스가 그대로 있어도 다시 열리지 않게 한다. 다른 곳에 갔다 오면 풀린다.
 				if (popups.back().submenu)
 					hoveredTime = -std::numeric_limits<float>::infinity();
 				popups.pop_back();
+				popupBacked = true;
 				input.keyboard.pop_back();
 			}
 		}
@@ -780,7 +750,10 @@ namespace Reverie
 			window.placed = true;
 		}
 		if (window.lastFrame == 0)
+		{
 			windowOrder.push_back(_id);
+			window.serial = windowSerial++;
+		}
 		if (const bool docked = IsWindowDocked(_id); window.docked != docked)
 		{
 			window.docked = docked;
@@ -830,6 +803,8 @@ namespace Reverie
 		const auto parent = std::ranges::find(popups, currentWindow, &PopupState::id);
 		popups.erase(parent != popups.end() ? parent + 1 : popups.begin(), popups.end());
 		popups.push_back({ _id, _anchor, frameCount });
+		if (keyTaken)
+			FocusPopup(_id);
 	}
 
 	void Context::ClosePopup(WidgetId _id)
