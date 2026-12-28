@@ -107,7 +107,7 @@ namespace
 
 	HWND CreateMainWindow()
 	{
-		// 배율이 100%가 아닌 모니터에서도 좌표 1이 실제 픽셀 1이 되게 한다
+		// 배율이 100%가 아닌 모니터에서 Windows가 화면을 늘리지 않고 UI가 직접 크게 그리게 한다
 		SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
 		WNDCLASSW windowClass = {};
@@ -134,6 +134,7 @@ namespace
 				return false;
 			platform.emplace(_context);
 			SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&*platform));
+			platform->UpdateScale(window);
 			return true;
 		}
 

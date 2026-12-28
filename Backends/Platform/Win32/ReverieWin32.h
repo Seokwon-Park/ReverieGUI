@@ -55,6 +55,10 @@ namespace Reverie
 		// 한 창을 다른 UI와 함께 쓰면 그 UI가 글자를 입력받는지를 _appWantsText로 알린다. 그동안에도 입력기를 켜 둔다.
 		void Update(HWND__* _window, bool _appWantsText = false);
 
+		// 창이 있는 모니터의 배율을 Context에 알린다. Update가 매 프레임 부르므로, 첫 프레임부터 맞추고 싶을 때만 BeginFrame 전에 한 번 부른다.
+		// 앱이 배율을 다룬다고 Windows에 알리지 않았으면 언제나 100%다. 그때는 Windows가 화면을 늘려서 흐리게 보인다.
+		void UpdateScale(HWND__* _window);
+
 		// 떠 있는 창을 앱의 창 밖으로 끌어낼 수 있게 한다. OS 창은 Update가 만들고 옮긴다. 메시지도 스스로 받으므로 HandleMessage에 넘기지 않는다.
 		// 앱의 창에 딸린 창이라 언제나 그보다 앞에 있고 함께 최소화되며, 눌러도 키보드 포커스는 앱의 창에 남는다.
 		// 그리는 것은 앱이 한다. Update 뒤에 GetDetachedWindows의 순서마다 스왑체인을 하나씩 두고 content를 그린다.

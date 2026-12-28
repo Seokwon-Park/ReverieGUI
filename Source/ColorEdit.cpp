@@ -73,7 +73,7 @@ namespace Reverie
 		// 어떤 색 위에서도 보이도록 흰 테두리를 검은 테두리로 감싼다
 		void DrawMarker(DrawList& _draw, const Rect& _rect)
 		{
-			_draw.AddRect(Expand(_rect, 1.0f), Black);
+			_draw.AddRect(Expand(_rect, _draw.GetPixelGrid().SnapLength(1.0f)), Black);
 			_draw.AddRect(_rect, White);
 		}
 
@@ -85,8 +85,8 @@ namespace Reverie
 			_draw.AddRectGradient(_rect, Transparent, Black, Direction::Column);
 
 			_draw.PushClipRect(_rect);
-			const float x = std::round(_rect.x + _hsv.saturation * _rect.w);
-			const float y = std::round(_rect.y + (1.0f - _hsv.value) * _rect.h);
+			const float x = _draw.GetPixelGrid().Snap(_rect.x + _hsv.saturation * _rect.w);
+			const float y = _draw.GetPixelGrid().Snap(_rect.y + (1.0f - _hsv.value) * _rect.h);
 			DrawMarker(_draw, { x - 4.0f, y - 4.0f, 8.0f, 8.0f });
 			_draw.PopClipRect();
 		}
@@ -95,17 +95,19 @@ namespace Reverie
 		{
 			// 순색은 색상환의 1/6마다 꺾이므로 그 사이만 이으면 정확하다
 			constexpr int Sectors = 6;
+			const PixelGrid& pixels = _draw.GetPixelGrid();
 			for (int i = 0; i < Sectors; ++i)
 			{
-				const float top = std::round(_rect.h * static_cast<float>(i) / Sectors);
-				const float bottom = std::round(_rect.h * static_cast<float>(i + 1) / Sectors);
+				const float top = pixels.Snap(_rect.h * static_cast<float>(i) / Sectors);
+				const float bottom = pixels.Snap(_rect.h * static_cast<float>(i + 1) / Sectors);
 				const Color from = ToColor(ToRgb({ static_cast<float>(i) / Sectors, 1.0f, 1.0f }));
 				const Color to = ToColor(ToRgb({ static_cast<float>((i + 1) % Sectors) / Sectors, 1.0f, 1.0f }));
 				_draw.AddRectGradient({ _rect.x, _rect.y + top, _rect.w, bottom - top }, from, to, Direction::Column);
 			}
 
 			_draw.PushClipRect(_rect);
-			DrawMarker(_draw, { _rect.x + 1.0f, std::round(_rect.y + _hue * _rect.h) - 2.0f, _rect.w - 2.0f, 4.0f });
+			const float outline = pixels.SnapLength(1.0f);
+			DrawMarker(_draw, { _rect.x + outline, pixels.Snap(_rect.y + _hue * _rect.h) - 2.0f, _rect.w - outline * 2.0f, 4.0f });
 			_draw.PopClipRect();
 		}
 

@@ -28,6 +28,38 @@ namespace Reverie
 		RV_ASSERT(!inFrame && "EndFrame을 부르지 않고 Context를 파괴했다");
 	}
 
+	// ---------------------------------------------------------------- 배율
+
+	void Context::SetScale(float _scale)
+	{
+		RV_ASSERT(!inFrame && "프레임 밖에서 부른다");
+		RV_ASSERT(std::isfinite(_scale) && _scale > 0.0f);
+		if (_scale == pixels.scale || !std::isfinite(_scale) || _scale <= 0.0f)
+			return;
+
+		// 화면에서 제자리에 있어야 하는 것만 바꾼다. 앱의 창 안에 있는 창은 UI와 함께 커진다
+		const float ratio = pixels.scale / _scale;
+		for (Vec2* position : { &input.mousePosition, &lastPressPosition, &rightPressPosition })
+			*position = { position->x * ratio, position->y * ratio };
+		for (Rect& screen : screens)
+			screen = { screen.x * ratio, screen.y * ratio, screen.w * ratio, screen.h * ratio };
+		for (auto& [id, window] : windows)
+		{
+			if (!window.detached)
+				continue;
+			for (Rect* rect : { &window.rect, &window.shown, &window.hitRect })
+			{
+				rect->x *= ratio;
+				rect->y *= ratio;
+			}
+		}
+
+		pixels.scale = _scale;
+		atlas->SetPixelGrid(pixels);
+		CloseAllPopups();
+		contentMoved = true;
+	}
+
 	// ---------------------------------------------------------------- 입력
 
 	void Context::AddMousePosition(Vec2 _position)
@@ -96,18 +128,19 @@ namespace Reverie
 		for (; consumed < inputQueue.size(); ++consumed)
 		{
 			const InputEvent& event = inputQueue[consumed];
-			if (const auto* position = std::get_if<MousePositionEvent>(&event))
+			if (const auto* moveEvent = std::get_if<MousePositionEvent>(&event))
 			{
-				if (input.mouseInside && input.mousePosition == position->position)
+				const Vec2 position = { moveEvent->position.x / pixels.scale, moveEvent->position.y / pixels.scale };
+				if (input.mouseInside && input.mousePosition == position)
 					continue;
 				if (buttonChanged)
 					break;
 				if (input.mouseInside)
 				{
-					input.mouseDelta.x += position->position.x - input.mousePosition.x;
-					input.mouseDelta.y += position->position.y - input.mousePosition.y;
+					input.mouseDelta.x += position.x - input.mousePosition.x;
+					input.mouseDelta.y += position.y - input.mousePosition.y;
 				}
-				input.mousePosition = position->position;
+				input.mousePosition = position;
 				input.mouseInside = true;
 				moved = true;
 			}
@@ -219,9 +252,9 @@ namespace Reverie
 
 	// ---------------------------------------------------------------- 글꼴
 
-	Font* Context::AddFont(std::span<const std::uint8_t> _file, float _pixelSize)
+	Font* Context::AddFont(std::span<const std::uint8_t> _file, float _size)
 	{
-		Font* font = atlas->AddFont(_file, _pixelSize);
+		Font* font = atlas->AddFont(_file, _size);
 		if (defaultFont == nullptr)
 			defaultFont = font;
 		return font;
@@ -238,7 +271,8 @@ namespace Reverie
 
 		// 시계가 뒤로 가거나 창 크기가 음수로 들어와도 뒤쪽 계산은 0 이상만 다룬다
 		deltaTime = std::max(0.0f, _deltaTime);
-		displaySize = { std::max(0.0f, _displaySize.x), std::max(0.0f, _displaySize.y) };
+		displayPixels = { std::max(0.0f, _displaySize.x), std::max(0.0f, _displaySize.y) };
+		displaySize = { displayPixels.x / pixels.scale, displayPixels.y / pixels.scale };
 
 		time += deltaTime;
 		ProcessInputQueue();
@@ -272,7 +306,7 @@ namespace Reverie
 			moveStartDock.reset();    // 앱이 정한 배치를 Esc가 되돌리지 않는다
 		}
 
-		drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
+		drawList.Reset(atlas->GetWhitePixel(), GetDisplayRect(), pixels);
 		drawData.lists.clear();   // 지난 프레임의 결과는 여기서 무효가 된다
 		drawData.textureRequests.clear();
 		detachedWindows.clear();
@@ -311,7 +345,7 @@ namespace Reverie
 		if (activeId == InvalidWidgetId)
 			drag = {};
 
-		drawData.displaySize = displaySize;
+		drawData.displaySize = displayPixels;
 		drawData.totalVertices = 0;
 		drawData.totalIndices = 0;
 		const auto addList = [](DrawData& _data, const DrawList& _list)
@@ -329,9 +363,10 @@ namespace Reverie
 				addList(drawData, _window.drawList);
 				return;
 			}
-			const float x = std::floor(_window.shown.x);
-			const float y = std::floor(_window.shown.y);
-			const Rect area = { x, y, std::ceil(_window.shown.Right()) - x, std::ceil(_window.shown.Bottom()) - y };
+			const Rect shown = pixels.ToPixels(_window.shown);
+			const float x = std::floor(shown.x);
+			const float y = std::floor(shown.y);
+			const Rect area = { x, y, std::ceil(shown.Right()) - x, std::ceil(shown.Bottom()) - y };
 			_window.drawList.MoveOrigin(area);
 			DetachedWindow& detached = detachedWindows.emplace_back(DetachedWindow{ .id = _id, .rect = area, .takesMouse = _id != TooltipId && _id != DragLabelId, .background = theme.border });
 			detached.drawData.displaySize = { area.w, area.h };
@@ -483,7 +518,7 @@ namespace Reverie
 
 		inLayout = true;
 		PushId(_name);
-		layout->Begin(idStack.back(), _rect, _root);
+		layout->Begin(idStack.back(), _rect, _root, pixels);
 	}
 
 	void Context::EndLayout()
@@ -643,7 +678,7 @@ namespace Reverie
 		return result;
 	}
 
-	bool Context::WantsMouse(Vec2 _position) const
+	bool Context::IsOnUI(Vec2 _position) const
 	{
 		if (!popups.empty() || FindWindowAt(_position, inFrame ? frameCount - 1 : frameCount) != InvalidWidgetId)
 			return true;
@@ -707,7 +742,7 @@ namespace Reverie
 		if (window.lastFrame + 1 != frameCount)
 			window.detached = false;    // 새로 열렸다. 자리가 정해지면 다시 따진다
 		window.lastFrame = frameCount;
-		window.drawList.Reset(atlas->GetWhitePixel(), window.detached ? window.shown : GetDisplayRect());    // 위젯은 지난 프레임의 자리로 판정한다
+		window.drawList.Reset(atlas->GetWhitePixel(), window.detached ? window.shown : GetDisplayRect(), pixels);    // 위젯은 지난 프레임의 자리로 판정한다
 
 		outerLayers.push_back({ std::move(layout), inLayout, currentWindow, currentDrawList, treeDepth });
 		if (spareLayouts.empty())
@@ -768,7 +803,7 @@ namespace Reverie
 		BeginLayer(_id);
 		inLayout = true;
 		idStack.push_back(_id);
-		layout->BeginFloating(_id, _root, std::move(_place));
+		layout->BeginFloating(_id, _root, std::move(_place), pixels);
 	}
 
 	void Context::EndFloating()

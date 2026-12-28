@@ -262,8 +262,9 @@ namespace Reverie
 		neighbors.clear();
 	}
 
-	void DockTree::Arrange(const Rect& _rect, float _gap, const MeasureWindow& _measure)
+	void DockTree::Arrange(const Rect& _rect, float _gap, const MeasureWindow& _measure, const PixelGrid& _pixels)
 	{
+		pixels = _pixels;
 		splitters.clear();
 		neighbors.clear();
 		space = _rect;
@@ -341,8 +342,8 @@ namespace Reverie
 		float previousEnd = 0.0f;
 		for (std::size_t i = 0; i < shown.size(); ++i)
 		{
-			const float begin = std::round(cursor);
-			const float end = std::round(cursor + shares[i].size);
+			const float begin = pixels.Snap(cursor);
+			const float end = pixels.Snap(cursor + shares[i].size);
 			const auto slice = [&](float _begin, float _end) { return isRow ? Rect{ _begin, _rect.y, _end - _begin, _rect.h } : Rect{ _rect.x, _begin, _rect.w, _end - _begin }; };
 
 			const WidgetId childId = HashId(static_cast<std::uint64_t>(shown[i]), _id);
@@ -371,7 +372,7 @@ namespace Reverie
 		const float max = total - GetLength(after.minSize, isRow);
 		if (min > max)
 			return;
-		const float size = std::clamp(std::round(_position - GetStart(before.rect, isRow)), min, max);
+		const float size = std::clamp(pixels.Snap(_position - GetStart(before.rect, isRow)), min, max);
 		if (size == oldSize)
 			return;
 

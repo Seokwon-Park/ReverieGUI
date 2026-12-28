@@ -11,19 +11,19 @@ namespace Reverie
 		enum class Kind : std::uint8_t
 		{
 			Fit,     // 내용에 맞춘다
-			Fixed,   // 정해진 픽셀
+			Fixed,   // 정해진 크기
 			Grow     // 형제들과 남은 공간을 나눈다
 		};
 
 		static constexpr float Unlimited = 1.0e9f;
 
 		Kind  kind = Kind::Fit;
-		float value = 0.0f;   // Fixed는 픽셀, Grow는 비율
+		float value = 0.0f;   // Fixed는 크기, Grow는 비율
 		float min = 0.0f;
 		float max = Unlimited;
 
 		[[nodiscard]] static constexpr Size Fit(float _min = 0.0f, float _max = Unlimited) { return { Kind::Fit, 0.0f, _min, _max }; }
-		[[nodiscard]] static constexpr Size Fixed(float _pixels) { return { Kind::Fixed, _pixels, _pixels, _pixels }; }
+		[[nodiscard]] static constexpr Size Fixed(float _size) { return { Kind::Fixed, _size, _size, _size }; }
 
 		// 비율이 같은 형제는 내용과 상관없이 같은 크기가 된다.
 		// 내용보다 작아지지는 않는다. 더 줄어들어도 되면 BoxStyle::clip을 켠다.
@@ -67,7 +67,7 @@ namespace Reverie
 		BoxStyle  style;
 	};
 
-	// 계산이 끝난 상자의 위치. 경계는 항상 정수 픽셀이다.
+	// 계산이 끝난 상자의 위치. 화면에서 경계가 항상 정수 픽셀이다.
 	struct LayoutRect
 	{
 		Rect rect;

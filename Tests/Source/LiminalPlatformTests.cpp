@@ -133,7 +133,8 @@ TEST(Liminal, MoveAndButtons)
 {
 	TestWindow test;
 	test.Move(31, 47);
-	CHECK((test.Frame().mousePosition == Vec2{ 31, 47 }));    // 배율이 100%가 아니어도 픽셀 그대로다
+	const float scale = test.context.GetScale();
+	CHECK((test.Frame().mousePosition == Vec2{ 31 / scale, 47 / scale }));
 	CHECK(test.context.GetInput().mouseInside);
 
 	test.Press(Liminal::MouseButton::Right, true, false, Liminal::Mod::Control);

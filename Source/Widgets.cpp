@@ -86,7 +86,6 @@ namespace Reverie
 			std::string_view text;
 		};
 
-		constexpr float  CaretWidth = 1.0f;
 		constexpr double CaretBlinkTime = 0.53;    // 켜져 있는 시간이자 꺼져 있는 시간
 
 		// 앱이 넣은 줄바꿈 때문에 한 줄 칸의 모양이 깨지지 않게 한다. 바이트 위치는 그대로다.
@@ -172,6 +171,7 @@ namespace Reverie
 			float       selection[2] = {};          // 왼쪽과 오른쪽 끝
 			float       composition[2] = {};
 			float       caret = 0.0f;
+			float       caretWidth = 1.0f;          // 조합 중인 글자의 밑줄도 이 두께다
 			float       width = 0.0f;
 			float       scroll = 0.0f;
 			bool        caretVisible = false;
@@ -185,6 +185,7 @@ namespace Reverie
 			const auto [selectionBegin, selectionEnd] = _editor.GetSelection();
 
 			EditView view;
+			view.caretWidth = _context.GetPixelGrid().SnapLength(view.caretWidth);
 			view.text = _text;
 			view.text.insert(cursor, input.composition);
 			view.text = ToVisibleLine(view.text);
@@ -202,10 +203,10 @@ namespace Reverie
 				_editor.idleTime = 0.0;
 			}
 			view.caret = offsetOf(cursor + input.compositionCursor);
-			view.width = offsetOf(view.text.size()) + CaretWidth;
+			view.width = offsetOf(view.text.size()) + view.caretWidth;
 
 			// 커서가 보일 만큼만 민다. 글자를 지워 오른쪽이 비면 다시 당긴다.
-			_editor.scroll = std::clamp(_editor.scroll, view.caret + CaretWidth - _visibleWidth, std::max(view.caret, view.caret + CaretWidth - _visibleWidth));
+			_editor.scroll = std::clamp(_editor.scroll, view.caret + view.caretWidth - _visibleWidth, std::max(view.caret, view.caret + view.caretWidth - _visibleWidth));
 			_editor.scroll = std::clamp(_editor.scroll, 0.0f, std::max(0.0f, view.width - _visibleWidth));
 			view.scroll = _editor.scroll;
 
@@ -225,9 +226,9 @@ namespace Reverie
 			if (_font != nullptr)
 				_draw.AddText(*_font, { left, _rect.y }, _theme.text, _view.text);
 			if (_view.composition[1] > _view.composition[0])
-				_draw.AddRectFilled({ left + _view.composition[0], _rect.Bottom() - 1.0f, _view.composition[1] - _view.composition[0], 1.0f }, _theme.text);
+				_draw.AddRectFilled({ left + _view.composition[0], _rect.Bottom() - _view.caretWidth, _view.composition[1] - _view.composition[0], _view.caretWidth }, _theme.text);
 			if (_view.caretVisible)
-				_draw.AddRectFilled({ left + _view.caret, _rect.y, CaretWidth, _rect.h }, _theme.text);
+				_draw.AddRectFilled({ left + _view.caret, _rect.y, _view.caretWidth, _rect.h }, _theme.text);
 			if (overflows)
 				_draw.PopClipRect();
 		}
@@ -238,9 +239,9 @@ namespace Reverie
 			const std::optional<LayoutRect> last = _context.GetLayoutRect(_id);
 			if (!last)
 				return {};
-			const Theme& theme = _context.GetTheme();
-			return { last->rect.x + theme.paddingX, last->rect.y + theme.paddingY,
-				std::max(0.0f, last->rect.w - theme.paddingX * 2.0f), std::max(0.0f, last->rect.h - theme.paddingY * 2.0f) };
+			const float x = _context.GetPixelGrid().SnapLength(_context.GetTheme().paddingX);
+			const float y = _context.GetPixelGrid().SnapLength(_context.GetTheme().paddingY);
+			return { last->rect.x + x, last->rect.y + y, std::max(0.0f, last->rect.w - x * 2.0f), std::max(0.0f, last->rect.h - y * 2.0f) };
 		}
 
 		// 포커스가 있는 칸의 한 프레임. 편집을 막 시작했으면 전체를 선택한다.
@@ -279,7 +280,7 @@ namespace Reverie
 		{
 			const Rect rect = GetTextRect(_context, _id);
 			EditView view = BuildEditView(_context, _context.GetTextEditor(), _text, rect.w);
-			_context.SetCaretRect({ rect.x + view.caret - view.scroll, rect.y, CaretWidth, rect.h });
+			_context.SetCaretRect({ rect.x + view.caret - view.scroll, rect.y, view.caretWidth, rect.h });
 			_context.SetBoxDrawing([view = std::move(view), font = _context.GetDefaultFont(), theme = _context.GetTheme()](DrawList& _draw, const Rect& _rect)
 			{
 				DrawEditView(_draw, _rect, view, font, theme);
@@ -603,10 +604,11 @@ namespace Reverie
 				_context.SetBoxDrawing([trackHeight, left = theme.accent, right = GetFieldColor(theme, state)](DrawList& _draw, const Rect& _rect)
 				{
 					// 양쪽 홈을 손잡이 밑까지 잇는다
-					const float y = _rect.y + (_rect.h - trackHeight) * 0.5f;
-					const float half = _rect.w * 0.5f;
-					_draw.AddRectFilled({ _rect.x, y, half, trackHeight }, left);
-					_draw.AddRectFilled({ _rect.x + half, y, half, trackHeight }, right);
+					const float thickness = _draw.GetPixelGrid().SnapLength(trackHeight);
+					const float y = _draw.GetPixelGrid().Snap(_rect.y + (_rect.h - thickness) * 0.5f);
+					const float half = _draw.GetPixelGrid().SnapDown(_rect.w * 0.5f);
+					_draw.AddRectFilled({ _rect.x, y, half, thickness }, left);
+					_draw.AddRectFilled({ _rect.x + half, y, _rect.w - half, thickness }, right);
 				});
 				const Color color = state.held || state.hovered ? theme.text : theme.textDim;
 				const BoxScope handle(_context, { .width = Size::Fixed(theme.sliderHandleWidth), .height = Size::Fixed(theme.sliderHandleHeight), .style = { .background = color, .rounding = theme.rounding } });

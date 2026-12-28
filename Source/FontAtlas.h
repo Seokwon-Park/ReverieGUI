@@ -19,7 +19,7 @@ namespace Reverie
 	{
 	public:
 		static constexpr int         PageSize = 1024;
-		static constexpr std::size_t MaxPages = 8;   // 20픽셀 한글 11,172자가 들어가고도 남는다
+		static constexpr std::size_t MaxPages = 8;   // 20픽셀 한글 11,172자가 들어가고도 남는다. 배율이 커지면 줄어서 200%에서는 4천 자쯤이다
 
 		FontAtlas();
 		~FontAtlas();
@@ -27,7 +27,10 @@ namespace Reverie
 		FontAtlas& operator=(const FontAtlas&) = delete;
 
 		// 읽을 수 없는 파일이거나 크기가 0 이하면 nullptr
-		Font* AddFont(std::span<const std::uint8_t> _file, float _pixelSize);
+		Font* AddFont(std::span<const std::uint8_t> _file, float _size);
+
+		// 글자를 새 배율로 다시 굽게 한다. 예전 크기의 글자는 지우고 텍스처는 그대로 다시 쓴다.
+		void SetPixelGrid(const PixelGrid& _pixels);
 
 		[[nodiscard]] DrawList::WhitePixel GetWhitePixel() const { return white; }
 
@@ -65,8 +68,10 @@ namespace Reverie
 		};
 
 		void AddPage();
+		void AddWhitePixel();    // 비어 있는 첫 페이지에 가장 먼저 넣는다
 		[[nodiscard]] static bool Allocate(Page& _page, int _width, int _height, Region& _region);
 
+		PixelGrid                          pixels;
 		std::vector<Page>                  pages;
 		std::vector<std::unique_ptr<Font>> fonts;
 		DrawList::WhitePixel               white;

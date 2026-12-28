@@ -12,7 +12,7 @@ namespace Reverie
 	bool Tabs(Context& _context, std::string_view _label, int& _index, std::span<const std::string_view> _names, const TabsDesc& _desc)
 	{
 		const Theme& theme = _context.GetTheme();
-		const float tabPadding = theme.paddingX * 2.0f;
+		const float tabPadding = _context.GetPixelGrid().SnapLength(theme.paddingX * 2.0f);
 		const int count = static_cast<int>(_names.size());
 		const int before = _index;
 		int highlighted = -1;
@@ -36,7 +36,7 @@ namespace Reverie
 			{
 				const std::string_view name = GetVisiblePart(_names[static_cast<std::size_t>(i)]);
 				Font* font = _context.GetDefaultFont();
-				const float width = std::ceil(font != nullptr ? font->MeasureText(name).x : 0.0f) + tabPadding * 2.0f;
+				const float width = (font != nullptr ? font->MeasureText(name).x : 0.0f) + tabPadding * 2.0f;
 				const bool selected = i == _index;
 
 				// 제목의 폭까지만 커지고, 모자라면 함께 줄어든다

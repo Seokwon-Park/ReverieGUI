@@ -88,11 +88,15 @@ namespace Reverie
 		// 창의 테두리를 따라 위쪽 모서리만 둥글다
 		void DrawTitleBackground(DrawList& _draw, const Rect& _rect, Color _color, float _rounding, bool _roundRight)
 		{
-			const float half = std::floor(_rect.h * 0.5f);
+			const PixelGrid& pixels = _draw.GetPixelGrid();
+			const float half = pixels.SnapDown(_rect.h * 0.5f);
 			_draw.AddRectFilled(_rect, _color, _rounding);
 			_draw.AddRectFilled({ _rect.x, _rect.y + half, _rect.w, _rect.h - half }, _color);
 			if (!_roundRight)
-				_draw.AddRectFilled({ _rect.x + std::floor(_rect.w * 0.5f), _rect.y, std::ceil(_rect.w * 0.5f), half }, _color);
+			{
+				const float left = pixels.SnapDown(_rect.w * 0.5f);
+				_draw.AddRectFilled({ _rect.x + left, _rect.y, _rect.w - left, half }, _color);
+			}
 		}
 
 		// 제목 줄을 언제나 다시 잡을 수 있게 _area 안에 남긴다
@@ -116,7 +120,8 @@ namespace Reverie
 		const Theme& theme = context.GetTheme();
 		const InputState& input = context.GetInput();
 		const float titleHeight = GetControlHeight(context);
-		const Vec2 minSize = { std::max(_desc.minSize.x, titleHeight * 2.0f), std::max(_desc.minSize.y, titleHeight * 2.0f) };
+		const PixelGrid& pixels = context.GetPixelGrid();
+		const Vec2 minSize = { pixels.SnapLength(std::max(_desc.minSize.x, titleHeight * 2.0f)), pixels.SnapLength(std::max(_desc.minSize.y, titleHeight * 2.0f)) };
 		Context::WindowState& window = context.BeginWindow(id, _desc.rect);
 		window.minSize = minSize;
 		window.title = GetVisiblePart(_title);
@@ -142,7 +147,7 @@ namespace Reverie
 				? KeepReachable(moved, context.GetReachableArea(moved), titleHeight)
 				: Resize(grab, static_cast<int>(context.GetActiveValue()), delta, minSize, context.GetReachableArea(grab).y);
 		}
-		window.rect = { std::round(window.rect.x), std::round(window.rect.y), std::max(std::round(window.rect.w), minSize.x), std::max(std::round(window.rect.h), minSize.y) };
+		window.rect = { pixels.Snap(window.rect.x), pixels.Snap(window.rect.y), std::max(pixels.Snap(window.rect.w), minSize.x), std::max(pixels.Snap(window.rect.h), minSize.y) };
 
 		// 앱의 창이 작아져서 당겨진 것은 저장하지 않는다. 다시 커지면 원래 자리로 돌아간다.
 		rect = KeepReachable(window.rect, context.GetReachableArea(window.rect), titleHeight);
@@ -202,7 +207,7 @@ namespace Reverie
 		const Theme& theme = context.GetTheme();
 		const bool active = context.GetActiveWindow() == id;
 		const float rounding = std::max(0.0f, theme.rounding - theme.borderThickness);
-		const float padding = theme.paddingX + 4.0f;    // 제목 줄의 글자와 같은 자리에서 시작한다
+		const float padding = context.GetPixelGrid().SnapLength(theme.paddingX + 4.0f);    // 제목 줄의 글자와 같은 자리에서 시작한다
 
 		const BoxScope bar(context, { .width = Size::Grow(), .height = Size::Fixed(_height), .alignY = Align::Center });
 		context.SetBoxDrawing([color = theme.titleBar, rounding](DrawList& _draw, const Rect& _rect) { DrawTitleBackground(_draw, _rect, color, rounding, true); });
@@ -222,7 +227,7 @@ namespace Reverie
 				// 제목의 폭까지만 커지고, 모자라면 함께 줄어든다
 				const std::string& title = context.windows.at(tab).title;
 				Font* font = context.GetDefaultFont();
-				const float width = std::ceil(font != nullptr ? font->MeasureText(title).x : 0.0f) + padding * 2.0f;
+				const float width = (font != nullptr ? font->MeasureText(title).x : 0.0f) + padding * 2.0f;
 				const BoxScope box(context,
 				{
 					.width = Size::Grow(1.0f, 0.0f, width),

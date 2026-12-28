@@ -309,6 +309,12 @@ namespace Reverie
 		return std::nullopt;
 	}
 
+	void Win32Platform::UpdateScale(HWND__* _window)
+	{
+		if (const UINT dpi = GetDpiForWindow(_window); dpi != 0)
+			context.SetScale(static_cast<float>(dpi) / USER_DEFAULT_SCREEN_DPI);
+	}
+
 	void Win32Platform::Update(HWND__* _window, bool _appWantsText)
 	{
 		window = _window;
@@ -321,7 +327,7 @@ namespace Reverie
 
 		// 마우스가 가만히 있어도 그 아래에서 창이 열리거나 닫힐 수 있다
 		if (buttonsDown == 0)
-			SetMouseOwned(input.mouseInside && context.WantsMouse(input.mousePosition));
+			SetMouseOwned(input.mouseInside && context.WantsMouse());
 
 		// 누르고 있거나 마우스가 가만히 있으면 WM_SETCURSOR가 오지 않으므로 바뀔 때 직접 바꾼다
 		if (context.GetMouseCursor() != shownCursor)
@@ -341,6 +347,7 @@ namespace Reverie
 			ImmAssociateContextEx(_window, nullptr, inputMethodOn ? IACE_DEFAULT : 0);
 		}
 
+		UpdateScale(_window);    // 창이 배율이 다른 모니터로 갈 수 있다
 		if (detaching)
 		{
 			UpdateDetachedWindows();
@@ -717,7 +724,7 @@ namespace Reverie
 		if (method.handle == nullptr)
 			return;
 
-		const Rect& caret = context.GetCaretRect();
+		const Rect caret = context.GetCaretRect();
 		const POINT position = { static_cast<LONG>(caret.x), static_cast<LONG>(caret.y) };
 
 		COMPOSITIONFORM composition = {};

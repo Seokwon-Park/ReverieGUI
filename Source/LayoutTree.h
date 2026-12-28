@@ -17,6 +17,9 @@ namespace Reverie
 	//
 	// 노드는 부모가 자식보다 앞에 오도록 배열에 쌓인다.
 	// 그래서 뒤에서부터 훑으면 자식이 먼저, 앞에서부터 훑으면 부모가 먼저 처리된다.
+	//
+	// 계산은 모두 화면 픽셀로 한다. 받을 때 바꾸고 LayoutRect를 만들 때 되돌린다.
+	// 그래야 배율이 1.25 같은 값이어도 크기의 합이 딱 맞아서, 넘치지 않은 것이 넘친 것으로 보이지 않는다.
 	class LayoutTree
 	{
 	public:
@@ -25,7 +28,7 @@ namespace Reverie
 		struct Node
 		{
 			WidgetId id = InvalidWidgetId;
-			BoxDesc  desc;
+			BoxDesc  desc;             // 화면 픽셀. 테두리 두께와 둥글기는 DrawList가 바꾸므로 받은 그대로다
 
 			int parent = -1;
 			int firstChild = -1;
@@ -42,23 +45,24 @@ namespace Reverie
 
 			int   drawing = -1;       // drawings의 번호
 			bool  scrolls = false;
-			float scroll = 0.0f;      // 자식을 위로 미는 거리. Compute가 내용의 끝을 넘지 않게 자른다
+			float scroll = 0.0f;      // 자식을 위로 미는 거리. 이것만 받은 단위 그대로다. Compute가 내용의 끝을 넘지 않게 자른다
 
-			// 계산 결과. [0]은 가로, [1]은 세로
+			// 계산 결과. result만 빼고 화면 픽셀이다. [0]은 가로, [1]은 세로
 			float      size[2] = {};
 			float      minSize[2] = {};    // Grow가 이보다 작아지지 않는다
 			float      position[2] = {};
+			Rect       rect;
 			Rect       bounds;             // 넘친 자식까지 포함한 범위
 			LayoutRect result;
 		};
 
 		// 비우고 뿌리 상자를 연다. 뿌리의 크기는 _desc가 아니라 _rect가 정한다.
-		void Begin(WidgetId _id, const Rect& _rect, const BoxDesc& _desc);
+		void Begin(WidgetId _id, const Rect& _rect, const BoxDesc& _desc, const PixelGrid& _pixels);
 
 		// 뿌리의 크기를 _desc가 정한다. 크기가 정해지면 _place가 그 크기를 받아 왼쪽 위의 위치를 돌려준다.
 		// 팝업처럼 크기를 알아야 놓을 곳을 정할 수 있는 것에 쓴다.
 		using PlaceFunction = std::function<Vec2(Vec2)>;
-		void BeginFloating(WidgetId _id, const BoxDesc& _desc, PlaceFunction _place);
+		void BeginFloating(WidgetId _id, const BoxDesc& _desc, PlaceFunction _place, const PixelGrid& _pixels);
 
 		void Open(WidgetId _id, const BoxDesc& _desc);
 		void Close();
@@ -87,6 +91,9 @@ namespace Reverie
 			return std::string_view(textBuffer).substr(_node.textBegin, _node.textLength);
 		}
 
+		[[nodiscard]] BoxDesc ToPixels(const BoxDesc& _desc) const;
+
+		PixelGrid     pixels;
 		PlaceFunction place;    // 비어 있으면 Begin이 정한 위치를 쓴다
 		std::vector<Node> nodes;
 		std::vector<int>  openStack;

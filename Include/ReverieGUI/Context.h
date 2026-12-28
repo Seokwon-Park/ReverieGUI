@@ -49,13 +49,16 @@ namespace Reverie
 	struct DetachedWindow
 	{
 		WidgetId id = InvalidWidgetId;
-		Rect     rect;                // 앱의 창 안쪽 왼쪽 위 기준 픽셀. 언제나 정수이고, 앱의 창보다 왼쪽이나 위에 있으면 음수다
+		Rect     rect;                // 앱의 창 안쪽 왼쪽 위 기준 화면 픽셀. 언제나 정수이고, 앱의 창보다 왼쪽이나 위에 있으면 음수다
 		bool     takesMouse = true;   // false면 마우스를 받지 않고 아래에 있는 것으로 보낸다
 		Color    background;          // 그리기 전에 이 색으로 지운다. 둥근 모서리의 바깥이 이 색으로 보인다
 		DrawData drawData;            // OS 창의 왼쪽 위가 원점이다. 텍스처 요청은 없다
 	};
 
 	// UI 하나의 모든 상태. 전역 상태가 없으므로 여러 개를 만들어도 서로 섞이지 않는다.
+	//
+	// 위젯과 앱의 UI 코드가 쓰는 위치와 크기는 배율이 100%일 때의 픽셀이다. 배율이 바뀌어도 그대로 두면 된다.
+	// 백엔드와 주고받는 것만 화면 픽셀이다. 마우스 위치, 화면 크기, 모니터, 커서, DrawData, DetachedWindow가 그렇다.
 	//
 	//   Reverie::Context context;
 	//   while (running)
@@ -75,9 +78,16 @@ namespace Reverie
 		Context(const Context&) = delete;
 		Context& operator=(const Context&) = delete;
 
+		// 화면 배율. 1.5면 150%다. 플랫폼 백엔드가 창이 있는 모니터에 맞춰 정하므로 앱이 부를 일은 없다.
+		// 바뀌면 글자를 새 크기로 다시 굽는다. 프레임 밖에서 부른다.
+		// 앱의 창 밖으로 나간 창도 이 배율로 그린다. 모니터마다 배율이 달라도 앱의 창을 따른다.
+		void SetScale(float _scale);
+		[[nodiscard]] float            GetScale() const { return pixels.scale; }
+		[[nodiscard]] const PixelGrid& GetPixelGrid() const { return pixels; }    // 직접 그리는 것을 화면 픽셀에 맞출 때 쓴다
+
 		// 입력. 백엔드가 이벤트를 받을 때마다 부른다. 프레임 안팎 어디서든 부를 수 있고
 		// 다음 BeginFrame부터 반영된다.
-		void AddMousePosition(Vec2 _position);                   // 창 안쪽 왼쪽 위 기준 픽셀
+		void AddMousePosition(Vec2 _position);                   // 창 안쪽 왼쪽 위 기준 화면 픽셀
 		void AddMouseLeave();                                    // 마우스가 창 밖으로 나갔다
 		void AddMouseButton(MouseButton _button, bool _down, KeyModifiers _modifiers = {});
 		void AddMouseCancel();                                   // 포커스를 잃는 등으로 뗌을 받을 수 없다. 클릭으로 치지 않는다
@@ -95,7 +105,8 @@ namespace Reverie
 		// 글꼴. 메모리에 읽어 둔 .ttf/.otf 파일을 받아 복사한다. 읽을 수 없으면 nullptr.
 		// 처음 추가한 것이 위젯이 쓰는 기본 글꼴이 된다. 하나도 없으면 위젯은 글자 없이 그린다.
 		// 파일 내용을 끝까지 검사하지는 않으므로 믿을 수 있는 글꼴만 쓴다.
-		Font* AddFont(std::span<const std::uint8_t> _file, float _pixelSize);
+		// _size는 배율이 100%일 때의 픽셀이다.
+		Font* AddFont(std::span<const std::uint8_t> _file, float _size);
 		void  SetDefaultFont(Font* _font) { defaultFont = _font; }
 		[[nodiscard]] Font* GetDefaultFont() const { return defaultFont; }
 
@@ -104,7 +115,7 @@ namespace Reverie
 		[[nodiscard]] const Theme& GetTheme() const { return theme; }
 
 		// 프레임. 반드시 BeginFrame -> EndFrame 순서로 짝을 맞춘다.
-		// _deltaTime은 초, _displaySize는 픽셀. 최소화된 창처럼 크기가 0이어도 된다.
+		// _deltaTime은 초, _displaySize는 화면 픽셀. 최소화된 창처럼 크기가 0이어도 된다.
 		void BeginFrame(float _deltaTime, Vec2 _displaySize);
 		void EndFrame();
 
@@ -149,14 +160,15 @@ namespace Reverie
 		[[nodiscard]] bool WantsTextInput() const { return focusId != InvalidWidgetId; }
 
 		// UI를 다른 것 위에 겹쳐 그리는 앱이 입력을 나눌 때 쓴다. true면 앱은 그 입력을 처리하지 않는다. 프레임 밖에서 부른다.
-		// _position에 창이나 위젯이 있다. 팝업이 떠 있으면 바깥을 눌러 닫을 수 있으므로 어디든 true다.
+		// _position(화면 픽셀)에 창이나 위젯이 있다. 주지 않으면 지금 마우스가 있는 곳이다. 팝업이 떠 있으면 바깥을 눌러 닫을 수 있으므로 어디든 true다.
 		// 누르고 있는 동안에는 부르지 말고 누른 순간의 결과를 뗄 때까지 쓴다.
-		[[nodiscard]] bool WantsMouse(Vec2 _position) const;
+		[[nodiscard]] bool WantsMouse(Vec2 _position) const { return IsOnUI({ _position.x / pixels.scale, _position.y / pixels.scale }); }
+		[[nodiscard]] bool WantsMouse() const { return IsOnUI(input.mousePosition); }
 		// Esc는 팝업을 닫거나 끌기를 취소하는 데도 쓴다
 		[[nodiscard]] bool WantsKey(Key _key) const { return WantsTextInput() || (_key == Key::Escape && (!popups.empty() || activeId != InvalidWidgetId)); }
 
-		// 커서의 위치. 백엔드가 한자 후보 창을 띄울 곳으로 쓴다.
-		[[nodiscard]] const Rect& GetCaretRect() const { return caretRect; }
+		// 커서의 위치. 백엔드가 한자 후보 창을 띄울 곳으로 쓴다. 읽는 값은 화면 픽셀이다.
+		[[nodiscard]] Rect GetCaretRect() const { return pixels.ToPixels(caretRect); }
 		void SetCaretRect(const Rect& _rect) { caretRect = _rect; }
 
 		// 자동 레이아웃. BeginLayout과 EndLayout 사이에 상자와 위젯을 선언하면 EndLayout이
@@ -350,6 +362,7 @@ namespace Reverie
 		[[nodiscard]] MouseTarget FindMouseTarget(std::uint64_t _frame) const;    // 그 프레임에 있던 것 중에서 찾는다
 		[[nodiscard]] WidgetId    FindWindowAt(Vec2 _position, std::uint64_t _frame) const;    // 팝업은 없는 것으로 친다
 		[[nodiscard]] bool        IsMouseOnCurrentWindow() const { return input.mouseInside && !mouseTarget.blocked && mouseTarget.window == currentWindow; }
+		[[nodiscard]] bool        IsOnUI(Vec2 _position) const;
 		void UpdateMouseTarget();
 		void CloseMissingPopups();
 		void CloseSubmenu();    // 지금 팝업에서 연 하위 메뉴
@@ -376,6 +389,8 @@ namespace Reverie
 		void DrawDropMark();
 
 	private:
+		PixelGrid     pixels;
+		Vec2          displayPixels;            // BeginFrame이 받은 그대로
 		Vec2          displaySize;
 		float         deltaTime = 0.0f;
 		std::uint64_t frameCount = 0;
@@ -477,7 +492,7 @@ namespace Reverie
 		DrawList* currentDrawList = &drawList;
 		DrawData  drawData;
 
-		Vec2                        desktopOrigin;      // 앱의 창 안쪽 왼쪽 위
+		Vec2                        desktopOrigin;      // 앱의 창 안쪽 왼쪽 위. 화면 픽셀
 		std::vector<Rect>           screens;            // 앱의 창 기준. 비어 있으면 창이 밖으로 나가지 않는다
 		std::vector<DetachedWindow> detachedWindows;
 	};

@@ -101,26 +101,49 @@ namespace Reverie
 
 	// ---------------------------------------------------------------- 선언
 
-	void LayoutTree::Begin(WidgetId _id, const Rect& _rect, const BoxDesc& _desc)
+	BoxDesc LayoutTree::ToPixels(const BoxDesc& _desc) const
 	{
+		if (pixels.scale == 1.0f)
+			return _desc;
+
+		const auto toSize = [this](Size _size)
+		{
+			if (_size.kind == Size::Kind::Fixed)
+				return Size::Fixed(pixels.ToPixelLength(_size.value));
+			_size.min = pixels.ToPixelLength(_size.min);
+			if (_size.max < Size::Unlimited)
+				_size.max = std::max(_size.min, std::floor(pixels.ToPixel(_size.max)));    // 올리면 화면 끝에 맞춘 팝업이 넘친다
+			return _size;
+		};
+		BoxDesc desc = _desc;
+		desc.width = toSize(_desc.width);
+		desc.height = toSize(_desc.height);
+		for (float* length : { &desc.padding.left, &desc.padding.top, &desc.padding.right, &desc.padding.bottom, &desc.gap })
+			*length = pixels.ToPixelLength(*length);
+		return desc;
+	}
+
+	void LayoutTree::Begin(WidgetId _id, const Rect& _rect, const BoxDesc& _desc, const PixelGrid& _pixels)
+	{
+		pixels = _pixels;
 		nodes.clear();
 		openStack.clear();
 		drawings.clear();
 		textBuffer.clear();
 		place = nullptr;
 
-		BoxDesc desc = _desc;
-		desc.width = Size::Fixed(_rect.w);
-		desc.height = Size::Fixed(_rect.h);
-		Open(_id, desc);
-		nodes[0].position[X] = _rect.x;
-		nodes[0].position[Y] = _rect.y;
+		Open(_id, _desc);
+		const Rect rect = pixels.ToPixels(_rect);
+		nodes[0].desc.width = Size::Fixed(rect.w);
+		nodes[0].desc.height = Size::Fixed(rect.h);
+		nodes[0].position[X] = rect.x;
+		nodes[0].position[Y] = rect.y;
 	}
 
-	void LayoutTree::BeginFloating(WidgetId _id, const BoxDesc& _desc, PlaceFunction _place)
+	void LayoutTree::BeginFloating(WidgetId _id, const BoxDesc& _desc, PlaceFunction _place, const PixelGrid& _pixels)
 	{
-		Begin(_id, {}, {});
-		nodes[0].desc = _desc;
+		Begin(_id, {}, {}, _pixels);
+		nodes[0].desc = ToPixels(_desc);
 		place = std::move(_place);
 	}
 
@@ -150,7 +173,7 @@ namespace Reverie
 
 		Node node;
 		node.id = _id;
-		node.desc = _desc;
+		node.desc = ToPixels(_desc);
 		const int index = Append(std::move(node));
 		openStack.push_back(index);
 	}
@@ -203,9 +226,9 @@ namespace Reverie
 		GrowPass(Y);
 		if (place)
 		{
-			const Vec2 position = place({ nodes[0].size[X], nodes[0].size[Y] });
-			nodes[0].position[X] = position.x;
-			nodes[0].position[Y] = position.y;
+			const Vec2 position = place({ nodes[0].size[X] / pixels.scale, nodes[0].size[Y] / pixels.scale });
+			nodes[0].position[X] = pixels.ToPixel(position.x);
+			nodes[0].position[Y] = pixels.ToPixel(position.y);
 		}
 		PositionPass();
 	}
@@ -222,7 +245,7 @@ namespace Reverie
 			if (node.font != nullptr)
 			{
 				const Vec2 text = node.font->MeasureText(GetText(node));
-				content = _axis == X ? text.x : text.y;
+				content = pixels.ToPixel(_axis == X ? text.x : text.y);
 				contentMin = _axis == X && node.wrap ? 0.0f : content;
 			}
 			else
@@ -347,8 +370,9 @@ namespace Reverie
 		{
 			const float left = SnapToPixel(node.position[X]);
 			const float top = SnapToPixel(node.position[Y]);
-			node.result.rect = { left, top, SnapToPixel(node.position[X] + node.size[X]) - left, SnapToPixel(node.position[Y] + node.size[Y]) - top };
-			node.bounds = node.result.rect;
+			node.rect = { left, top, SnapToPixel(node.position[X] + node.size[X]) - left, SnapToPixel(node.position[Y] + node.size[Y]) - top };
+			node.bounds = node.rect;
+			node.result.rect = pixels.FromPixels(node.rect);
 
 			const int main = MainAxis(node.desc);
 			const int cross = 1 - main;
@@ -364,11 +388,12 @@ namespace Reverie
 			}
 			const float contentMain = used + PaddingSum(node.desc, main);
 			const float contentCross = widest + PaddingSum(node.desc, cross);
-			node.result.content = main == X ? Vec2{ contentMain, contentCross } : Vec2{ contentCross, contentMain };
+			const Vec2 content = main == X ? Vec2{ contentMain, contentCross } : Vec2{ contentCross, contentMain };
+			node.result.content = { content.x / pixels.scale, content.y / pixels.scale };
 
 			// 내용이 줄어든 바로 그 프레임에 자른다. 정수로 밀어야 글자가 번지지 않는다.
-			node.scroll = std::clamp(node.scroll, 0.0f, std::max(0.0f, node.result.content.y - node.result.rect.h));
-			const float scroll[2] = { 0.0f, SnapToPixel(node.scroll) };
+			node.scroll = std::clamp(node.scroll, 0.0f, std::max(0.0f, content.y - node.rect.h) / pixels.scale);
+			const float scroll[2] = { 0.0f, SnapToPixel(node.scroll * pixels.scale) };
 
 			float cursor = node.position[main] + PaddingStart(node.desc, main) + AlignOffset(AlignOf(node.desc, main), innerMain - used) - scroll[main];
 			for (int child = node.firstChild; child >= 0; child = nodes[child].next)
@@ -383,7 +408,7 @@ namespace Reverie
 		for (std::size_t i = nodes.size(); i-- > 1;)
 		{
 			Node& parent = nodes[nodes[i].parent];
-			parent.bounds = Union(parent.bounds, nodes[i].desc.style.clip ? nodes[i].result.rect : nodes[i].bounds);
+			parent.bounds = Union(parent.bounds, nodes[i].desc.style.clip ? nodes[i].rect : nodes[i].bounds);
 		}
 	}
 
@@ -400,7 +425,7 @@ namespace Reverie
 	{
 		// 스크롤로 밀려난 것은 자식까지 통째로 건너뛴다. 처음 보이는 글자도 그때 굽는다.
 		Node& node = nodes[_index];
-		if (node.bounds.Intersect(_drawList.GetClipRect()).IsEmpty())
+		if (node.bounds.Intersect(pixels.ToPixels(_drawList.GetClipRect())).IsEmpty())
 			return;
 
 		const Rect& rect = node.result.rect;
@@ -417,7 +442,7 @@ namespace Reverie
 		_drawList.AddRect(rect, style.border, style.rounding, style.borderThickness);
 
 		// 클립을 걸면 드로우 콜이 나뉘므로 실제로 넘칠 때만 건다
-		const bool clips = style.clip && !Covers(rect, node.bounds);
+		const bool clips = style.clip && !Covers(node.rect, node.bounds);
 		if (clips)
 			_drawList.PushClipRect(rect);
 		if (node.drawing >= 0)

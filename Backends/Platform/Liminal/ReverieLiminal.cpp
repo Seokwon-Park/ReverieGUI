@@ -97,6 +97,7 @@ namespace Reverie
 		, mouseWindow(_window.GetID())
 	{
 		context.SetClipboard({ [] { return std::string(Liminal::GetClipboardText()); }, [](std::string_view _text) { Liminal::SetClipboardText(std::string(_text).c_str()); } });
+		context.SetScale(window.GetContentScale());
 	}
 
 	LiminalPlatform::~LiminalPlatform()
@@ -189,9 +190,10 @@ namespace Reverie
 
 		// 마우스가 가만히 있어도 그 아래에서 창이 열리거나 닫힐 수 있다
 		if (buttonsDown == 0)
-			SetMouseOwned(input.mouseInside && context.WantsMouse(input.mousePosition));
+			SetMouseOwned(input.mouseInside && context.WantsMouse());
 
 		UpdateTextInput(_appWantsText);
+		context.SetScale(window.GetContentScale());    // 창이 배율이 다른 모니터로 갈 수 있다
 		if (detaching)
 		{
 			UpdateDetachedWindows();
@@ -488,7 +490,7 @@ namespace Reverie
 
 		// 한자 후보 창이 뜰 곳. Liminal은 논리 좌표를 받는다.
 		const float scale = window.GetContentScale();
-		const Rect& rect = context.GetCaretRect();
+		const Rect rect = context.GetCaretRect();
 		const std::int32_t next[4] =
 		{
 			static_cast<std::int32_t>(std::floor(rect.x / scale)), static_cast<std::int32_t>(std::floor(rect.y / scale)),

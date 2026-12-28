@@ -290,17 +290,20 @@ namespace Reverie
 		float pen = 0.0f;
 		for (std::size_t offset = 0; _font != nullptr && offset < _index && offset < _text.size();)
 			pen += _font->GetGlyph(DecodeUtf8(_text, offset)).advance;
-		return std::round(pen);
+		return _font != nullptr ? std::round(pen) / _font->GetPixelGrid().scale : 0.0f;
 	}
 
 	std::size_t FindTextIndex(Font* _font, std::string_view _text, float _x)
 	{
+		if (_font == nullptr)
+			return _text.size();
+		const float x = _x * _font->GetPixelGrid().scale;
 		float pen = 0.0f;
-		for (std::size_t offset = 0; _font != nullptr && offset < _text.size();)
+		for (std::size_t offset = 0; offset < _text.size();)
 		{
 			const std::size_t begin = offset;
 			const float advance = _font->GetGlyph(DecodeUtf8(_text, offset)).advance;
-			if (_x < pen + advance * 0.5f)
+			if (x < pen + advance * 0.5f)
 				return begin;
 			pen += advance;
 		}

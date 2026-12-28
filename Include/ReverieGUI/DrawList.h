@@ -49,12 +49,13 @@ namespace Reverie
 		};
 
 		// 내용을 비우고 새 프레임을 시작한다. 메모리는 유지한다. Context가 부른다.
-		void Reset(WhitePixel _white, const Rect& _fullClip);
+		// 받는 좌표는 모두 위젯과 같은 단위이고, 결과는 _pixels에 따라 화면 픽셀로 바뀌어 쌓인다.
+		void Reset(WhitePixel _white, const Rect& _fullClip, const PixelGrid& _pixels = {});
 
 		// 가장 바깥 클립을 바꾼다. 앞에서 그린 것에는 영향이 없다. 자리가 나중에 정해지는 창과 팝업에 Context가 쓴다.
 		void SetFullClip(const Rect& _fullClip);
 
-		// 다 그린 뒤에 _area의 왼쪽 위가 원점이 되게 옮긴다. 별도의 OS 창에 그릴 것에 Context가 쓴다.
+		// 다 그린 뒤에 _area의 왼쪽 위가 원점이 되게 옮긴다. _area는 화면 픽셀이다. 별도의 OS 창에 그릴 것에 Context가 쓴다.
 		void MoveOrigin(const Rect& _area);
 
 		// 클립. 항상 바깥 클립과 겹치는 부분만 남는다.
@@ -63,7 +64,10 @@ namespace Reverie
 		[[nodiscard]] const Rect& GetClipRect() const { return clipStack.back(); }
 		[[nodiscard]] std::size_t GetClipDepth() const { return clipStack.size(); }   // 1이면 Push한 것이 없다
 
-		// 도형. 테두리 두께는 사각형 안쪽으로 들어간다.
+		// 직접 그리는 것을 화면 픽셀에 맞출 때 쓴다
+		[[nodiscard]] const PixelGrid& GetPixelGrid() const { return pixels; }
+
+		// 도형. 테두리 두께는 사각형 안쪽으로 들어가고 화면에서 정수 픽셀이 된다.
 		void AddRectFilled(const Rect& _rect, Color _color, float _rounding = 0.0f);
 		void AddRect(const Rect& _rect, Color _color, float _rounding = 0.0f, float _thickness = 1.0f);
 		void AddRectGradient(const Rect& _rect, Color _from, Color _to, Direction _direction);    // Row면 왼쪽에서 오른쪽, Column이면 위에서 아래로 바뀐다
@@ -89,12 +93,16 @@ namespace Reverie
 	private:
 		[[nodiscard]] bool IsClipped(const Rect& _rect) const { return _rect.Intersect(clipStack.back()).IsEmpty(); }
 
+		// 여기부터 받는 좌표는 모두 화면 픽셀이다. BuildPath만 단위를 바꾸는 일까지 한다.
 		// 배칭 규칙은 여기에만 있다. 텍스처나 클립이 바뀔 때만 명령을 새로 만든다.
 		void AddIndices(TextureId _texture, std::initializer_list<Index> _indices);
 		void AddQuad(TextureId _texture, const Rect& _rect, const Rect& _uv, Color _color);
 		[[nodiscard]] bool BuildPath(std::span<const Vec2> _points, bool _closed);    // outline에 점을, pathOffsets에 옆으로 1픽셀 가는 벡터를 채운다
 
+		void FillRect(const Rect& _rect, Color _color, float _rounding);
+
 		WhitePixel               white;
+		PixelGrid                pixels;
 		std::vector<Vertex>      vertices;
 		std::vector<Index>       indices;
 		std::vector<DrawCommand> commands;
@@ -109,7 +117,7 @@ namespace Reverie
 	// 한 프레임의 결과 전체. 백엔드는 이것만 받는다. 다음 BeginFrame 전까지 유효하다.
 	struct DrawData
 	{
-		Vec2                         displaySize;
+		Vec2                         displaySize;       // 화면 픽셀
 		std::vector<const DrawList*> lists;             // 앞에서부터 그린다. 비어 있는 것은 없다
 		std::uint32_t                totalVertices = 0;
 		std::uint32_t                totalIndices = 0;

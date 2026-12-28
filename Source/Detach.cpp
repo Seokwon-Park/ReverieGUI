@@ -17,9 +17,12 @@ namespace Reverie
 {
 	namespace
 	{
+		// 끝에 딱 맞춘 것이 배율을 나누며 생긴 오차 때문에 밖으로 나간 것이 되지 않게 한다
 		bool IsInside(const Rect& _rect, const Rect& _area)
 		{
-			return _rect.x >= _area.x && _rect.y >= _area.y && _rect.Right() <= _area.Right() && _rect.Bottom() <= _area.Bottom();
+			constexpr float Tolerance = 0.01f;
+			return _rect.x >= _area.x - Tolerance && _rect.y >= _area.y - Tolerance
+				&& _rect.Right() <= _area.Right() + Tolerance && _rect.Bottom() <= _area.Bottom() + Tolerance;
 		}
 
 		bool Overlaps(const Rect& _a, const Rect& _b) { return !_a.Intersect(_b).IsEmpty(); }
@@ -36,7 +39,7 @@ namespace Reverie
 	{
 		RV_ASSERT(!inFrame && "프레임 밖에서 부른다");
 
-		if (const Vec2 moved = { desktopOrigin.x - _origin.x, desktopOrigin.y - _origin.y }; !screens.empty() && moved != Vec2{})
+		if (const Vec2 moved = { (desktopOrigin.x - _origin.x) / pixels.scale, (desktopOrigin.y - _origin.y) / pixels.scale }; !screens.empty() && moved != Vec2{})
 		{
 			for (auto& [id, window] : windows)
 			{
@@ -58,6 +61,7 @@ namespace Reverie
 		{
 			screen.x -= _origin.x;
 			screen.y -= _origin.y;
+			screen = pixels.FromPixels(screen);
 		}
 	}
 

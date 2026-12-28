@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include <DaydreamMath/DaydreamMath.h>
@@ -15,7 +16,7 @@ namespace Reverie
 
 	// ---------------------------------------------------------------- Rect
 
-	// 화면 픽셀 좌표. 왼쪽 위가 원점이고 y는 아래로 커진다.
+	// 왼쪽 위가 원점이고 y는 아래로 커진다
 	struct Rect
 	{
 		float x = 0.0f;
@@ -45,6 +46,52 @@ namespace Reverie
 			const float bottom = (std::min)(Bottom(), _other.Bottom());
 			return { left, top, (std::max)(0.0f, right - left), (std::max)(0.0f, bottom - top) };
 		}
+	};
+
+	// ---------------------------------------------------------------- PixelGrid
+
+	// 위젯과 앱은 화면 배율이 100%일 때의 픽셀을 단위로 쓴다. 이것이 그 단위를 실제 화면 픽셀과 잇는다.
+	// 배율이 150%면 단위 2가 화면의 3픽셀이다. 배율이 1이면 둘이 같다.
+	struct PixelGrid
+	{
+		float scale = 1.0f;    // 화면 픽셀 / 단위
+
+		[[nodiscard]] constexpr bool operator==(const PixelGrid&) const = default;
+
+		// 가장 가까운 픽셀의 경계로 옮긴다. 위치에 쓴다
+		[[nodiscard]] float Snap(float _value) const { return std::round(_value * scale) / scale; }
+		[[nodiscard]] float SnapDown(float _value) const { return std::floor(ToPixel(_value)) / scale; }
+
+		// 픽셀 수가 정수가 되게 한다. 두께, 간격, 크기에 쓴다. 놓인 자리에 따라 선의 굵기가 달라지지 않는다
+		[[nodiscard]] float SnapLength(float _length) const { return ToPixelLength(_length) / scale; }
+
+		// 가는 선이 갑자기 두 배로 굵어지지 않도록 딱 절반이면 내리고, 있던 것이 사라지지는 않게 한다.
+		// 배율이 1이면 앱이 준 값을 그대로 쓴다
+		[[nodiscard]] float ToPixelLength(float _length) const
+		{
+			if (scale == 1.0f || _length <= 0.0f)
+				return _length * scale;
+			return (std::max)(1.0f, std::ceil(_length * scale - 0.5f));
+		}
+
+		// 픽셀에 맞춰 둔 값은 단위로 나눴다가 되돌려도 정확히 정수가 된다
+		[[nodiscard]] float ToPixel(float _value) const
+		{
+			const float value = _value * scale;
+			const float nearest = std::round(value);
+			return scale != 1.0f && std::abs(value - nearest) < 0.01f ? nearest : value;
+		}
+
+		[[nodiscard]] Rect ToPixels(const Rect& _rect) const
+		{
+			if (scale == 1.0f)
+				return _rect;
+			const float left = ToPixel(_rect.x);
+			const float top = ToPixel(_rect.y);
+			return { left, top, ToPixel(_rect.Right()) - left, ToPixel(_rect.Bottom()) - top };
+		}
+
+		[[nodiscard]] constexpr Rect FromPixels(const Rect& _rect) const { return { _rect.x / scale, _rect.y / scale, _rect.w / scale, _rect.h / scale }; }
 	};
 
 	// ---------------------------------------------------------------- Color

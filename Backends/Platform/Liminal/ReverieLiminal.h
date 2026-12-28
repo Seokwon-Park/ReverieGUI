@@ -35,7 +35,7 @@ namespace Reverie
 	//       ... 앱의 처리
 	//   }
 	//
-	//   const Liminal::Extent size = window->GetFramebufferSize();    // Context의 좌표는 픽셀이다
+	//   const Liminal::Extent size = window->GetFramebufferSize();    // 화면 픽셀이다
 	//   context.BeginFrame(deltaTime, { static_cast<float>(size.width), static_cast<float>(size.height) });
 	//   ...
 	//   context.EndFrame();
@@ -43,7 +43,7 @@ namespace Reverie
 	class LiminalPlatform
 	{
 	public:
-		// _context와 _window가 이 객체보다 오래 살아야 한다.
+		// _context와 _window가 이 객체보다 오래 살아야 한다. 프레임 밖에서 만든다.
 		// _takesInput이면 UI가 쓰는 마우스와 키를 앱에 넘기지 않는다. 게임 화면이나 다른 UI 위에 겹쳐 그릴 때 쓴다.
 		// Window::IsKeyDown처럼 지금 상태를 바로 읽는 함수는 UI가 쓰는 입력도 보이므로 OwnsMouse와 Context::WantsTextInput을 함께 본다.
 		LiminalPlatform(Context& _context, Liminal::Window& _window, bool _takesInput = false);
@@ -57,7 +57,7 @@ namespace Reverie
 		// 모르는 창의 이벤트는 무시하므로 받은 것을 모두 넘겨도 된다.
 		bool HandleEvent(const Liminal::Event& _event);
 
-		// EndFrame 뒤에 매 프레임 부른다. 위젯이 바라는 모양으로 마우스 커서를 바꾸고, 글자를 입력받는 위젯이 있을 때만 한글 입력기를 켠다.
+		// EndFrame 뒤에 매 프레임 부른다. 화면 배율을 Context에 알린다. 위젯이 바라는 모양으로 마우스 커서를 바꾸고, 글자를 입력받는 위젯이 있을 때만 한글 입력기를 켠다.
 		// 켜 두기만 하면 한글 상태에서 누른 단축키를 입력기가 가져간다.
 		// 한 창을 다른 UI와 함께 쓰면 그 UI가 글자를 입력받는지를 _appWantsText로 알린다. 그동안에도 입력기를 켜 둔다.
 		void Update(bool _appWantsText = false);

@@ -58,9 +58,10 @@ namespace Reverie
 		}
 	}
 
-	void DrawList::Reset(WhitePixel _white, const Rect& _fullClip)
+	void DrawList::Reset(WhitePixel _white, const Rect& _fullClip, const PixelGrid& _pixels)
 	{
 		white = _white;
+		pixels = _pixels;
 		vertices.clear();
 		indices.clear();
 		commands.clear();
@@ -98,9 +99,12 @@ namespace Reverie
 
 	void DrawList::AddRectFilled(const Rect& _rect, Color _color, float _rounding)
 	{
-		if (_color.A() == 0 || IsClipped(_rect))
-			return;
+		if (_color.A() != 0 && !IsClipped(_rect))
+			FillRect(pixels.ToPixels(_rect), _color, _rounding * pixels.scale);
+	}
 
+	void DrawList::FillRect(const Rect& _rect, Color _color, float _rounding)
+	{
 		const float radius = ClampRounding(_rect, _rounding);
 		if (radius == 0.0f)
 		{
@@ -124,19 +128,23 @@ namespace Reverie
 		if (_color.A() == 0 || _thickness <= 0.0f || IsClipped(_rect))
 			return;
 
+		const Rect rect = pixels.ToPixels(_rect);
+		const float thickness = pixels.ToPixelLength(_thickness);
+		const float rounding = _rounding * pixels.scale;
+
 		// 안쪽이 남지 않을 만큼 두꺼우면 채운 것과 같다
-		if (_thickness * 2.0f >= std::min(_rect.w, _rect.h))
+		if (thickness * 2.0f >= std::min(rect.w, rect.h))
 		{
-			AddRectFilled(_rect, _color, _rounding);
+			FillRect(rect, _color, rounding);
 			return;
 		}
 
 		// 바깥 윤곽과 안쪽 윤곽 사이를 띠로 잇는다. 겹치는 삼각형이 없어서 반투명 색도 얼룩지지 않는다.
-		const float radius = ClampRounding(_rect, _rounding);
+		const float radius = ClampRounding(rect, rounding);
 		const int segments = CalculateCornerSegments(radius);
-		const Rect inner = { _rect.x + _thickness, _rect.y + _thickness, _rect.w - _thickness * 2.0f, _rect.h - _thickness * 2.0f };
-		BuildOutline(outline, _rect, radius, segments);
-		BuildOutline(innerOutline, inner, std::max(0.0f, radius - _thickness), segments);
+		const Rect inner = { rect.x + thickness, rect.y + thickness, rect.w - thickness * 2.0f, rect.h - thickness * 2.0f };
+		BuildOutline(outline, rect, radius, segments);
+		BuildOutline(innerOutline, inner, std::max(0.0f, radius - thickness), segments);
 
 		const Index base = static_cast<Index>(vertices.size());
 		const Index count = static_cast<Index>(outline.size());
@@ -159,7 +167,7 @@ namespace Reverie
 			return;
 
 		const Index base = static_cast<Index>(vertices.size());
-		AddQuad(white.texture, _rect, { white.uv.x, white.uv.y, 0.0f, 0.0f }, _from);
+		AddQuad(white.texture, pixels.ToPixels(_rect), { white.uv.x, white.uv.y, 0.0f, 0.0f }, _from);
 		vertices[base + (_direction == Direction::Row ? 1 : 3)].color = _to;
 		vertices[base + 2].color = _to;
 	}
@@ -169,8 +177,9 @@ namespace Reverie
 		// 겹친 점은 방향이 없다
 		constexpr float MinDistanceSq = 0.0001f;
 		outline.clear();
-		for (const Vec2& point : _points)
+		for (const Vec2& source : _points)
 		{
+			const Vec2 point = source * pixels.scale;
 			if (outline.empty() || Vec2::DistanceSq(outline.back(), point) > MinDistanceSq)
 				outline.push_back(point);
 		}
@@ -188,7 +197,7 @@ namespace Reverie
 			low = Vec2::Min(low, point);
 			high = Vec2::Max(high, point);
 		}
-		const Rect& clip = clipStack.back();
+		const Rect clip = pixels.ToPixels(clipStack.back());
 		if (clip.IsEmpty() || high.x < clip.x || low.x > clip.Right() || high.y < clip.y || low.y > clip.Bottom())
 			return false;
 
@@ -226,7 +235,7 @@ namespace Reverie
 			return;
 
 		// 선을 가로질러 [투명, 불투명, 불투명, 투명]의 네 점을 두고 다음 점의 것과 잇는다
-		const float half = std::max(_thickness, 1.0f) * 0.5f;
+		const float half = std::max(_thickness * pixels.scale, 1.0f) * 0.5f;
 		const Color edge = WithoutAlpha(_color);
 		const Index base = static_cast<Index>(vertices.size());
 		const Index count = static_cast<Index>(outline.size());
@@ -280,7 +289,7 @@ namespace Reverie
 		if (_texture == InvalidTexture || _tint.A() == 0 || IsClipped(_rect))
 			return;
 
-		AddQuad(_texture, _rect, _uv, _tint);
+		AddQuad(_texture, pixels.ToPixels(_rect), _uv, _tint);
 	}
 
 	void DrawList::AddText(Font& _font, Vec2 _topLeft, Color _color, std::string_view _text)
@@ -289,9 +298,12 @@ namespace Reverie
 			return;
 
 		// 작은 글자는 픽셀에 정확히 맞아야 번지지 않는다
-		const Rect clip = clipStack.back();
-		const float left = std::round(_topLeft.x);
-		float top = std::round(_topLeft.y);
+		const Rect clip = pixels.ToPixels(clipStack.back());
+		const float left = std::round(_topLeft.x * pixels.scale);
+		const float height = std::round(_font.GetHeight() * pixels.scale);
+		const float ascent = std::round(_font.GetAscent() * pixels.scale);
+		const float lineSpacing = std::round(_font.GetLineSpacing() * pixels.scale);
+		float top = std::round(_topLeft.y * pixels.scale);
 		float pen = left;
 
 		for (std::size_t offset = 0; offset < _text.size();)
@@ -299,7 +311,7 @@ namespace Reverie
 			// 보이지 않는 줄은 글자를 굽지도 않고 건너뛴다. 긴 목록을 스크롤할 때 효과가 크다.
 			if (top >= clip.Bottom())
 				return;
-			if (top + _font.GetHeight() <= clip.y)
+			if (top + height <= clip.y)
 			{
 				const std::size_t lineEnd = _text.find('\n', offset);
 				if (lineEnd == std::string_view::npos)
@@ -311,15 +323,15 @@ namespace Reverie
 			if (codepoint == U'\n')
 			{
 				pen = left;
-				top += _font.GetLineSpacing();
+				top += lineSpacing;
 				continue;
 			}
 
 			const Glyph& glyph = _font.GetGlyph(codepoint);
 			if (glyph.texture != InvalidTexture)
 			{
-				const Rect rect = { std::round(pen) + glyph.box.x, top + _font.GetAscent() + glyph.box.y, glyph.box.w, glyph.box.h };
-				if (!IsClipped(rect))
+				const Rect rect = { std::round(pen) + glyph.box.x, top + ascent + glyph.box.y, glyph.box.w, glyph.box.h };
+				if (!rect.Intersect(clip).IsEmpty())
 					AddQuad(glyph.texture, rect, glyph.uv, _color);
 			}
 			pen += glyph.advance;
@@ -328,7 +340,7 @@ namespace Reverie
 
 	void DrawList::AddIndices(TextureId _texture, std::initializer_list<Index> _indices)
 	{
-		const Rect& clip = clipStack.back();
+		const Rect clip = pixels.ToPixels(clipStack.back());
 		if (commands.empty() || commands.back().texture != _texture || !(commands.back().clipRect == clip))
 			commands.push_back({ clip, _texture, static_cast<std::uint32_t>(indices.size()), 0 });
 

@@ -38,9 +38,16 @@ namespace Reverie
 
 		constexpr DockSide Sides[] = { DockSide::Left, DockSide::Top, DockSide::Right, DockSide::Bottom };
 
-		Rect GetCentered(Vec2 _center, Vec2 _size)
+		Rect GetCentered(Vec2 _center, Vec2 _size, const PixelGrid& _pixels)
 		{
-			return { std::round(_center.x - _size.x * 0.5f), std::round(_center.y - _size.y * 0.5f), _size.x, _size.y };
+			return { _pixels.Snap(_center.x - _size.x * 0.5f), _pixels.Snap(_center.y - _size.y * 0.5f), _size.x, _size.y };
+		}
+
+		// 배율을 나누며 생긴 오차는 없는 것으로 본다
+		bool IsSame(const Rect& _a, const Rect& _b)
+		{
+			constexpr float Tolerance = 0.01f;
+			return std::abs(_a.x - _b.x) < Tolerance && std::abs(_a.y - _b.y) < Tolerance && std::abs(_a.w - _b.w) < Tolerance && std::abs(_a.h - _b.h) < Tolerance;
 		}
 
 		Vec2 GetCenter(const Rect& _rect) { return { _rect.x + _rect.w * 0.5f, _rect.y + _rect.h * 0.5f }; }
@@ -57,13 +64,13 @@ namespace Reverie
 			}
 		}
 
-		std::vector<DockGuide> GetGuides(const DockTree& _dock, Vec2 _mouse)
+		std::vector<DockGuide> GetGuides(const DockTree& _dock, Vec2 _mouse, const PixelGrid& _pixels)
 		{
 			const Rect& space = _dock.GetSpace();
 			if (!space.Contains(_mouse))
 				return {};
 			if (_dock.IsEmpty())
-				return { { .rect = GetCentered(GetCenter(space), { GuideSize, GuideSize }) } };
+				return { { .rect = GetCentered(GetCenter(space), { GuideSize, GuideSize }, _pixels) } };
 
 			std::vector<DockGuide> guides;
 			const std::optional<DockTree::Cell> cell = _dock.FindCell(_mouse);
@@ -72,25 +79,25 @@ namespace Reverie
 				// 칸의 가운데에 십자로 놓는다. 영역 끝의 표시와 겹치지 않게 그 두께만큼 안쪽만 쓴다.
 				const float room = std::min(cell->rect.w, cell->rect.h) - (EdgeThickness + GuideGap) * 2.0f;
 				// 한가운데는 탭으로 겹치는 자리다.
-				const float size = std::min(GuideSize, std::floor((room - GuideGap * 2.0f) / 3.0f));
+				const float size = std::min(GuideSize, _pixels.SnapDown((room - GuideGap * 2.0f) / 3.0f));
 				const float full = size * 3.0f + GuideGap * 2.0f;
-				const Rect cross = GetCentered(GetCenter(cell->rect), { full, full });
+				const Rect cross = GetCentered(GetCenter(cell->rect), { full, full }, _pixels);
 				if (size >= MinGuideSize)
 				{
-					guides.push_back({ .rect = GetCentered(GetCenter(cross), { size, size }), .target = cell->window, .side = DockSide::Center });
+					guides.push_back({ .rect = GetCentered(GetCenter(cross), { size, size }, _pixels), .target = cell->window, .side = DockSide::Center });
 					for (const DockSide side : Sides)
-						guides.push_back({ .rect = GetCentered(GetCenter(GetSlice(cross, side, size)), { size, size }), .target = cell->window, .side = side });
+						guides.push_back({ .rect = GetCentered(GetCenter(GetSlice(cross, side, size)), { size, size }, _pixels), .target = cell->window, .side = side });
 				}
 			}
-			if (cell && cell->rect == space)
+			if (cell && IsSame(cell->rect, space))
 				return guides;    // 창이 하나뿐이면 그 창의 옆이 곧 전체의 옆이다
 
 			for (const DockSide side : Sides)
 			{
 				const bool isRow = side == DockSide::Left || side == DockSide::Right;
-				const float length = std::min(EdgeLength, std::floor((isRow ? space.h : space.w) * 0.5f));
+				const float length = std::min(EdgeLength, _pixels.SnapDown((isRow ? space.h : space.w) * 0.5f));
 				const Rect edge = GetSlice(space, side, EdgeThickness);
-				guides.push_back({ .rect = GetCentered(GetCenter(edge), isRow ? Vec2{ EdgeThickness, length } : Vec2{ length, EdgeThickness }), .side = side, .isEdge = true });
+				guides.push_back({ .rect = GetCentered(GetCenter(edge), isRow ? Vec2{ EdgeThickness, length } : Vec2{ length, EdgeThickness }, _pixels), .side = side, .isEdge = true });
 			}
 			return guides;
 		}
@@ -156,7 +163,7 @@ namespace Reverie
 	void Context::ArrangeDock(DrawList& _draw, const Rect& _rect)
 	{
 		windowArea = _rect;
-		dock->Arrange(_rect, theme.splitterSize, [this](WidgetId _id) { return MeasureDockedWindow(_id, frameCount - 1); });
+		dock->Arrange(_rect, pixels.SnapLength(theme.splitterSize), [this](WidgetId _id) { return MeasureDockedWindow(_id, frameCount - 1); }, pixels);
 
 		for (const DockTree::Splitter& splitter : dock->GetSplitters())
 		{
@@ -262,7 +269,7 @@ namespace Reverie
 		// 사용자가 보고 놓은 것은 지난 프레임의 화면이다
 		if (!input.IsReleased(MouseButton::Left) || !IsMovingOverDock())
 			return;
-		const std::vector<DockGuide> guides = GetGuides(*dock, input.mousePosition);
+		const std::vector<DockGuide> guides = GetGuides(*dock, input.mousePosition, pixels);
 		if (const DockGuide* guide = FindGuide(guides, input.mousePosition))
 		{
 			dock->Insert(movingWindow, guide->target, guide->side);
@@ -276,18 +283,18 @@ namespace Reverie
 			return false;
 		if (dockFrame != frameCount || windows.at(movingWindow).docked)
 			return false;
-		const std::vector<DockGuide> guides = GetGuides(*dock, input.mousePosition);
+		const std::vector<DockGuide> guides = GetGuides(*dock, input.mousePosition, pixels);
 		if (guides.empty())
 			return false;
 
-		dockGuideList.Reset(atlas->GetWhitePixel(), GetDisplayRect());
+		dockGuideList.Reset(atlas->GetWhitePixel(), GetDisplayRect(), pixels);
 		const DockGuide* hovered = FindGuide(guides, input.mousePosition);
 		if (hovered != nullptr)
 		{
 			// 미리 넣어 본다. 최소 크기까지 따지므로 놓았을 때와 똑같은 자리다.
 			DockTree result = *dock;
 			result.Insert(movingWindow, hovered->target, hovered->side);
-			result.Arrange(dock->GetSpace(), theme.splitterSize, [this](WidgetId _id) { return MeasureDockedWindow(_id, frameCount); });
+			result.Arrange(dock->GetSpace(), pixels.SnapLength(theme.splitterSize), [this](WidgetId _id) { return MeasureDockedWindow(_id, frameCount); }, pixels);
 			if (const std::optional<Rect> place = result.FindRect(movingWindow))
 			{
 				dockGuideList.AddRectFilled(*place, Color::FromBytes(theme.accent.R(), theme.accent.G(), theme.accent.B(), 80), theme.rounding);
@@ -304,11 +311,11 @@ namespace Reverie
 				continue;
 
 			// 작은 창 그림. 붙는 쪽을 칠한다
-			const float inset = std::floor(guide.rect.w * 0.25f);
+			const float inset = pixels.SnapDown(guide.rect.w * 0.25f);
 			const Rect icon = { guide.rect.x + inset, guide.rect.y + inset, guide.rect.w - inset * 2.0f, guide.rect.h - inset * 2.0f };
 			const Color color = isHovered ? theme.panel : theme.text;
 			dockGuideList.AddRect(icon, color, 0.0f, 1.0f);
-			dockGuideList.AddRectFilled(guide.target != InvalidWidgetId && guide.side != DockSide::Center ? GetSlice(icon, guide.side, std::floor(icon.w * 0.5f)) : icon, color);
+			dockGuideList.AddRectFilled(guide.target != InvalidWidgetId && guide.side != DockSide::Center ? GetSlice(icon, guide.side, pixels.SnapDown(icon.w * 0.5f)) : icon, color);
 		}
 		return true;
 	}

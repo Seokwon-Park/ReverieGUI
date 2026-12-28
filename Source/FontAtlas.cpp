@@ -18,9 +18,21 @@ namespace Reverie
 		{
 			return static_cast<std::size_t>(_y) * RowPitch + static_cast<std::size_t>(_x) * 4;
 		}
+
+		// 투명한 곳도 RGB는 흰색으로 둔다. 필터링된 가장자리가 어두워지지 않는다.
+		void ClearPixels(std::vector<std::uint8_t>& _pixels)
+		{
+			_pixels.assign(RowPitch * static_cast<std::size_t>(FontAtlas::PageSize), 255);
+			for (std::size_t i = 3; i < _pixels.size(); i += 4)
+				_pixels[i] = 0;
+		}
 	}
 
-	FontAtlas::FontAtlas()
+	FontAtlas::FontAtlas() { AddWhitePixel(); }
+
+	FontAtlas::~FontAtlas() = default;
+
+	void FontAtlas::AddWhitePixel()
 	{
 		// 2x2의 한가운데를 읽으면 선형 필터에서도 항상 흰색이다
 		std::array<std::uint8_t, 4> solid;
@@ -31,16 +43,30 @@ namespace Reverie
 		white.uv = { uv.x + uv.w * 0.5f, uv.y + uv.h * 0.5f };
 	}
 
-	FontAtlas::~FontAtlas() = default;
-
-	Font* FontAtlas::AddFont(std::span<const std::uint8_t> _file, float _pixelSize)
+	Font* FontAtlas::AddFont(std::span<const std::uint8_t> _file, float _size)
 	{
-		std::unique_ptr<Font> font = Font::Load(*this, _file, _pixelSize);
+		std::unique_ptr<Font> font = Font::Load(*this, _file, _size);
 		if (!font)
 			return nullptr;
 
+		font->SetPixelGrid(pixels);
 		fonts.push_back(std::move(font));
 		return fonts.back().get();
+	}
+
+	void FontAtlas::SetPixelGrid(const PixelGrid& _pixels)
+	{
+		pixels = _pixels;
+		for (Page& page : pages)
+		{
+			ClearPixels(page.pixels);
+			page.shelves.clear();
+			page.nextShelfY = 0;
+			page.dirty = { 0, 0, PageSize, PageSize };
+		}
+		AddWhitePixel();
+		for (const std::unique_ptr<Font>& font : fonts)
+			font->SetPixelGrid(pixels);
 	}
 
 	bool FontAtlas::AddImage(std::span<const std::uint8_t> _coverage, int _width, int _height, TextureId& _texture, Rect& _uv)
@@ -131,12 +157,7 @@ namespace Reverie
 	{
 		Page page;
 		page.id = LibraryTextureBit | (pages.size() + 1);
-
-		// 투명한 곳도 RGB는 흰색으로 둔다. 필터링된 가장자리가 어두워지지 않는다.
-		page.pixels.assign(RowPitch * static_cast<std::size_t>(PageSize), 255);
-		for (std::size_t i = 3; i < page.pixels.size(); i += 4)
-			page.pixels[i] = 0;
-
+		ClearPixels(page.pixels);
 		pages.push_back(std::move(page));   // 픽셀 버퍼의 주소는 옮겨도 그대로라 내보낸 요청이 계속 유효하다
 	}
 

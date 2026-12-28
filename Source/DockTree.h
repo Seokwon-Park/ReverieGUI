@@ -51,7 +51,7 @@ namespace Reverie
 		void Insert(WidgetId _window, WidgetId _target, DockSide _side);    // _target의 칸을 반으로 나눈다. InvalidWidgetId면 전체의 4분의 1을 쓴다
 
 		void ClearRects();
-		void Arrange(const Rect& _rect, float _gap, const MeasureWindow& _measure);
+		void Arrange(const Rect& _rect, float _gap, const MeasureWindow& _measure, const PixelGrid& _pixels = {});    // _gap은 픽셀에 맞춰서 준다
 
 		[[nodiscard]] bool                Contains(WidgetId _window) const { return FindNode(root, _window) != nullptr; }
 		[[nodiscard]] bool                IsSelected(WidgetId _window) const;
@@ -104,6 +104,7 @@ namespace Reverie
 		void Place(Node& _node, const Rect& _rect, float _gap, WidgetId _id);
 
 		Node                   root;
+		PixelGrid              pixels;
 		Rect                   space;
 		std::vector<Splitter>  splitters;
 		std::vector<Neighbors> neighbors;

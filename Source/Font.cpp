@@ -62,10 +62,10 @@ namespace Reverie
 		std::vector<std::uint8_t> coverage;   // 글자를 그릴 때 쓰는 임시 버퍼
 	};
 
-	std::unique_ptr<Font> Font::Load(FontAtlas& _atlas, std::span<const std::uint8_t> _file, float _pixelSize)
+	std::unique_ptr<Font> Font::Load(FontAtlas& _atlas, std::span<const std::uint8_t> _file, float _size)
 	{
 		constexpr std::size_t CollectionHeaderSize = 16;
-		if (!(_pixelSize > 0.0f) || _file.size() < CollectionHeaderSize)   // NaN도 거른다
+		if (!(_size > 0.0f) || _file.size() < CollectionHeaderSize)   // NaN도 거른다
 			return nullptr;
 
 		// .ttc처럼 여러 글꼴이 든 파일은 첫 번째를 쓴다
@@ -77,14 +77,25 @@ namespace Reverie
 		face->file.assign(_file.begin(), _file.end());
 		if (stbtt_InitFont(&face->info, face->file.data(), start) == 0)
 			return nullptr;
-		return std::unique_ptr<Font>(new Font(_atlas, std::move(face), _pixelSize));
+		return std::unique_ptr<Font>(new Font(_atlas, std::move(face), _size));
 	}
 
-	Font::Font(FontAtlas& _atlas, std::unique_ptr<Face> _face, float _pixelSize)
+	Font::Font(FontAtlas& _atlas, std::unique_ptr<Face> _face, float _size)
 		: atlas(_atlas)
 		, face(std::move(_face))
-		, scale(stbtt_ScaleForPixelHeight(&face->info, _pixelSize))
+		, size(_size)
 	{
+		SetPixelGrid({});
+	}
+
+	Font::~Font() = default;
+
+	void Font::SetPixelGrid(const PixelGrid& _pixels)
+	{
+		pixels = _pixels;
+		glyphs.clear();
+		scale = stbtt_ScaleForPixelHeight(&face->info, size * pixels.scale);
+
 		int up = 0;
 		int down = 0;   // 음수
 		int gap = 0;
@@ -94,8 +105,6 @@ namespace Reverie
 		height = ascent + std::round(static_cast<float>(-down) * scale);
 		lineSpacing = height + std::round(static_cast<float>(gap) * scale);
 	}
-
-	Font::~Font() = default;
 
 	const Glyph& Font::GetGlyph(char32_t _codepoint)
 	{
@@ -159,6 +168,6 @@ namespace Reverie
 			lineWidth += GetGlyph(codepoint).advance;
 			width = std::max(width, lineWidth);
 		}
-		return { std::ceil(width), lastLineTop + height };
+		return { std::ceil(width) / pixels.scale, (lastLineTop + height) / pixels.scale };
 	}
 }
