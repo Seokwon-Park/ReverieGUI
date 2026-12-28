@@ -85,20 +85,6 @@ namespace Reverie
 			return result;
 		}
 
-		// 창의 테두리를 따라 위쪽 모서리만 둥글다
-		void DrawTitleBackground(DrawList& _draw, const Rect& _rect, Color _color, float _rounding, bool _roundRight)
-		{
-			const PixelGrid& pixels = _draw.GetPixelGrid();
-			const float half = pixels.SnapDown(_rect.h * 0.5f);
-			_draw.AddRectFilled(_rect, _color, _rounding);
-			_draw.AddRectFilled({ _rect.x, _rect.y + half, _rect.w, _rect.h - half }, _color);
-			if (!_roundRight)
-			{
-				const float left = pixels.SnapDown(_rect.w * 0.5f);
-				_draw.AddRectFilled({ _rect.x + left, _rect.y, _rect.w - left, half }, _color);
-			}
-		}
-
 		// 제목 줄을 언제나 다시 잡을 수 있게 _area 안에 남긴다
 		Rect KeepReachable(const Rect& _rect, const Rect& _area, float _titleHeight)
 		{

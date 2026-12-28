@@ -31,6 +31,20 @@ namespace Reverie
 	// 창을 끌어서 옮기는 곳. 탭으로 겹쳐 있으면 그 창의 탭이다
 	inline WidgetId GetTitleId(WidgetId _window) { return HashId("##Title", _window); }
 
+	// 창의 테두리를 따라 위쪽 모서리만 둥글다
+	inline void DrawTitleBackground(DrawList& _draw, const Rect& _rect, Color _color, float _rounding, bool _roundRight)
+	{
+		const PixelGrid& pixels = _draw.GetPixelGrid();
+		const float half = pixels.SnapDown(_rect.h * 0.5f);
+		_draw.AddRectFilled(_rect, _color, _rounding);
+		_draw.AddRectFilled({ _rect.x, _rect.y + half, _rect.w, _rect.h - half }, _color);
+		if (!_roundRight)
+		{
+			const float left = pixels.SnapDown(_rect.w * 0.5f);
+			_draw.AddRectFilled({ _rect.x + left, _rect.y, _rect.w - left, half }, _color);
+		}
+	}
+
 	// 모든 창 위에 뜨는 상자
 	inline BoxStyle GetPopupStyle(const Theme& _theme)
 	{
@@ -86,6 +100,20 @@ namespace Reverie
 			const int fromCorner = i < corner ? corner - i : i - corner;
 			_draw.AddRectFilled(pixels.FromPixels({ x + static_cast<float>(i), y + static_cast<float>(rise - fromCorner), 1.0f, static_cast<float>(corner) }), _color);
 		}
+	}
+
+	inline void AddButton(Context& _context, WidgetId _id, std::string_view _label, Size _width, const ButtonState& _state, Color _border)
+	{
+		const Theme& theme = _context.GetTheme();
+		const BoxScope box(_context,
+		{
+			.width = _width,
+			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
+			.alignX = Align::Center,
+			.alignY = Align::Center,
+			.style = { .background = GetButtonColor(theme, _state), .border = _border, .borderThickness = theme.borderThickness, .rounding = theme.rounding, .clip = true },
+		}, _id);
+		Text(_context, GetVisiblePart(_label));
 	}
 
 	// [라벨 | 칸]으로 그리는 위젯의 라벨

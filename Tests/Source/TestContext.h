@@ -23,6 +23,9 @@ namespace Reverie::Test
 			sizes.scrollbarWidth = 10.0f;
 			sizes.splitterSize = 4.0f;
 			sizes.splitterGrabSize = 4.0f;
+			sizes.modalPadding = 12.0f;
+			sizes.modalGap = 12.0f;
+			sizes.modalButtonWidth = 80.0f;
 			sizes.tooltipDelay = 0.5f;
 			sizes.submenuDelay = 0.2f;
 		}

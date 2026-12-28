@@ -60,6 +60,7 @@ namespace Reverie
 		entry.rect = _rect;
 		entry.row = _desc.row;
 		entry.selected = _desc.selected;
+		entry.isDefault = _desc.isDefault;
 		if (focusId != _id)
 			return state;
 
@@ -136,7 +137,8 @@ namespace Reverie
 	bool Context::TakeShortcut(const Shortcut& _shortcut, bool _repeats)
 	{
 		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서 부른다");
-		if (_shortcut.IsEmpty() || !popups.empty() || (currentWindow != InvalidWidgetId && currentWindow != activeWindow))
+		const bool isBehind = !popups.empty() || (currentWindow != InvalidWidgetId && currentWindow != activeWindow);
+		if (_shortcut.IsEmpty() || (isBehind && !IsInTopModal()))
 			return false;
 
 		const auto matches = [&](const KeyboardEvent& _event)
@@ -157,7 +159,7 @@ namespace Reverie
 
 	bool Context::WantsKey(Key _key, KeyModifiers _modifiers) const
 	{
-		if (WantsTextInput())
+		if (WantsTextInput() || IsModalOpen())
 			return true;
 		if (_key == Key::Escape)
 			return !popups.empty() || activeId != InvalidWidgetId || focusVisible;
@@ -348,7 +350,7 @@ namespace Reverie
 
 	void Context::StepMenu(bool _backward)
 	{
-		const PopupState front = popups.front();
+		const PopupState front = popups[CountModals()];
 		std::vector<WidgetId> titles;
 		std::size_t index = 0;
 		for (const FocusEntry& entry : focusOrder)
@@ -366,9 +368,9 @@ namespace Reverie
 		const std::optional<LayoutRect> rect = GetLayoutRect(title);
 		if (!rect)
 			return;
-		focusReturns.clear();
+		CloseAllPopups();
+		std::erase_if(focusReturns, [this](const FocusReturn& _return) { return !IsPopupOpen(_return.popup); });
 		MoveFocus({ title });
-		popups.clear();
 		popups.push_back({ .id = HashId("##Popup", title), .anchor = rect->rect, .openedFrame = frameCount, .menuBar = front.menuBar });
 		FocusPopup(popups.back().id);
 	}
@@ -439,7 +441,7 @@ namespace Reverie
 		if (popup != InvalidWidgetId)
 		{
 			// 마우스로 쓰던 메뉴면 마우스가 가리키던 줄에서 시작한다
-			const FocusEntry* hovered = !mouseIgnored ? FindFocusEntry(hoveredId) : nullptr;
+			const FocusEntry* hovered = !mouseIgnored && !popups.back().modal ? FindFocusEntry(hoveredId) : nullptr;
 			if (hovered != nullptr && hovered->window == popup)
 			{
 				if (current == nullptr || current->window != popup)
@@ -460,7 +462,7 @@ namespace Reverie
 				popupBacked = true;
 				return;
 			}
-			if ((_key == Key::Left || _key == Key::Right) && popups.front().menuBar != InvalidWidgetId)
+			if ((_key == Key::Left || _key == Key::Right) && GetOpenMenuBar() != InvalidWidgetId)
 			{
 				StepMenu(_key == Key::Left);
 				return;
@@ -493,6 +495,7 @@ namespace Reverie
 		if (popup == popups.end())
 			return;
 		popup->takesFocus = true;
+		focusVisible = true;
 		mouseIgnored = true;
 		if (focusReturns.empty() || focusReturns.back().popup != _id)
 			focusReturns.push_back({ _id, { focusId, editing } });
@@ -520,11 +523,26 @@ namespace Reverie
 
 		if (!popups.empty() && popups.back().takesFocus)
 		{
-			if (const FocusEntry* first = FindFirstFocus(popups.back().id))
+			PopupState& popup = popups.back();
+			const FocusEntry* current = FindFocusEntry(focusId);
+			const auto isDefault = [&popup](const FocusEntry& _entry) { return _entry.window == popup.id && _entry.isDefault; };
+			const auto found = std::ranges::find_if(focusOrder, isDefault);
+			const bool isVisible = focusVisible;
+			if (popup.modal && current != nullptr && current->window == popup.id)
+			{
+				popup.takesFocus = false;    // 앱이 정했다
+			}
+			else if (const FocusEntry* first = found != focusOrder.end() ? &*found : FindFirstFocus(popup.id))
 			{
 				MoveFocus({ first->id });
-				popups.back().takesFocus = false;
+				popup.takesFocus = false;
 			}
+			else if (popup.modal && !focusIsNew)
+			{
+				SetFocus(InvalidWidgetId);    // 아직 비어 있어도 뒤쪽은 키를 받지 않는다
+			}
+			if (popup.modal)
+				focusVisible = isVisible;    // 마우스로 열었으면 테두리를 그리지 않는다
 		}
 		if (popups.empty())
 			mouseIgnored = false;
@@ -583,7 +601,7 @@ namespace Reverie
 		{
 			// 편집하는 중에 연 메뉴를 누르거나 닫아도 편집하던 칸은 그대로 남는다
 			const bool onPopup = std::ranges::find(popups, mouseTarget.window, &PopupState::id) != popups.end();
-			const bool openedMenu = !popups.empty() && popups.front().menuBar != InvalidWidgetId && popups.front().openedFrame == frameCount;
+			const bool openedMenu = GetOpenMenuBar() != InvalidWidgetId && popups[CountModals()].openedFrame == frameCount;
 			const bool keepsFocus = mouseTarget.blocked || openedMenu || (onPopup && current != nullptr && current->window != mouseTarget.window);
 			if (activeId != focusId && !keepsFocus)
 			{
@@ -616,7 +634,7 @@ namespace Reverie
 		constexpr float Thickness = 2.0f;
 
 		const FocusEntry* entry = focusVisible && !editing ? FindFocusEntry(focusId) : nullptr;
-		if (entry == nullptr || entry->menuBar != InvalidWidgetId || (entry->row && IsPopupOpen(entry->window)))
+		if (entry == nullptr || entry->menuBar != InvalidWidgetId || (entry->row && IsMenuWindow(entry->window)))
 			return;    // 메뉴의 줄은 배경색으로 보인다
 		const std::optional<LayoutRect> place = GetFocusRect(*entry);
 		if (!place || place->visible.IsEmpty())

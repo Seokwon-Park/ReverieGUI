@@ -37,6 +37,8 @@ namespace Reverie
 		Color titleBarActive = Color::FromBytes(68, 68, 68);      // 마지막으로 누른 창
 		Color header = Color::FromBytes(66, 66, 66);
 
+		Color modalDim = Color::FromBytes(0, 0, 0, 110);          // 모달 창의 뒤쪽을 덮는다
+
 		float rounding = 2.0f;           // 상자보다 크면 반원까지만 둥글어진다
 		float rowRounding = 2.0f;        // 트리, 목록, 메뉴의 줄
 		float borderThickness = 1.0f;    // 0이면 테두리가 없다
@@ -52,6 +54,10 @@ namespace Reverie
 		float scrollbarWidth = 10.0f;
 		float splitterSize = 1.0f;       // 붙은 창 사이의 간격
 		float splitterGrabSize = 7.0f;   // 그 간격을 마우스로 잡을 수 있는 폭. 간격보다 넓으면 양쪽 창의 가장자리에서도 잡힌다
+
+		float modalPadding = 12.0f;      // 모달 창의 테두리와 내용 사이
+		float modalGap = 12.0f;          // 모달 창에 세로로 놓은 것 사이
+		float modalButtonWidth = 80.0f;  // ModalButton의 최소 폭. 글자가 길면 넓어진다
 
 		float tooltipDelay = 0.5f;       // 마우스를 올리고 툴팁이 뜰 때까지의 초
 		float submenuDelay = 0.2f;       // 마우스를 올리고 하위 메뉴가 열리거나 닫힐 때까지의 초

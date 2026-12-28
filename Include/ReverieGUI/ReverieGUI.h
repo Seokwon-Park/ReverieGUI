@@ -17,6 +17,7 @@
 #include "ReverieGUI/Window.h"
 #include "ReverieGUI/Dock.h"
 #include "ReverieGUI/Popup.h"
+#include "ReverieGUI/Modal.h"
 #include "ReverieGUI/ColorEdit.h"
 #include "ReverieGUI/Tree.h"
 #include "ReverieGUI/Tabs.h"

@@ -225,7 +225,7 @@ namespace Reverie
 		inputQueue.erase(inputQueue.begin(), inputQueue.begin() + static_cast<std::ptrdiff_t>(consumed));
 		if (moved || input.mouseWheel != 0.0f)
 			mouseIgnored = false;
-		if (moved && !popups.empty())
+		if (moved && !popups.empty() && !popups.back().modal)
 			focusVisible = false;    // 메뉴에서는 키보드와 마우스 중 마지막에 쓴 것 하나만 줄을 가리킨다
 		UpdateDrag();
 	}
@@ -389,18 +389,35 @@ namespace Reverie
 			detached.drawData.displaySize = { area.w, area.h };
 			addList(detached.drawData, _window.drawList);
 		};
+		CloseMissingPopups();
+		const std::size_t modals = CountModals();
+		const WidgetId topModal = modals > 0 && windows.contains(popups[modals - 1].id) && windows.at(popups[modals - 1].id).lastFrame == frameCount ? popups[modals - 1].id : InvalidWidgetId;
+		const auto addBehindModal = [&](WidgetId _id, WindowState& _window)
+		{
+			if (topModal != InvalidWidgetId && _window.detached)
+				_window.drawList.AddRectFilled(_window.shown, theme.modalDim);    // 앱의 창에 덮는 것은 이 OS 창에 닿지 않는다
+			addLayer(_id, _window);
+		};
+
 		addList(drawData, drawList);
 		ApplySavedOrder();
 		for (const WidgetId id : windowOrder)
 		{
 			if (WindowState& window = windows.at(id); window.lastFrame == frameCount && !window.hidden)
-				addLayer(id, window);
+				addBehindModal(id, window);
 		}
-		CloseMissingPopups();
+		bool behind = topModal != InvalidWidgetId;
 		for (const PopupState& popup : popups)
 		{
+			if (popup.id == topModal)
+			{
+				modalDimList.Reset(atlas->GetWhitePixel(), GetDisplayRect(), pixels);
+				modalDimList.AddRectFilled(GetDisplayRect(), theme.modalDim);
+				addList(drawData, modalDimList);
+				behind = false;
+			}
 			if (const auto found = windows.find(popup.id); found != windows.end() && found->second.lastFrame == frameCount)
-				addLayer(popup.id, found->second);
+				behind ? addBehindModal(popup.id, found->second) : addLayer(popup.id, found->second);
 		}
 		if (tooltipShown)
 			addLayer(TooltipId, windows.at(TooltipId));
@@ -622,6 +639,8 @@ namespace Reverie
 			const auto window = windows.find(popup->id);
 			if (window != windows.end() && window->second.lastFrame == _frame && window->second.hitRect.Contains(input.mousePosition))
 				return { .window = popup->id };
+			if (popup->modal)
+				break;    // 뒤의 모달 창은 가려지지 않은 부분도 반응하지 않는다
 		}
 		if (!popups.empty())
 			return { .blocked = true };
@@ -658,7 +677,8 @@ namespace Reverie
 	void Context::UpdateMouseTarget()
 	{
 		// Esc는 맨 위의 팝업을 닫는 데 쓰고 뒤의 위젯에는 전하지 않는다. 팝업 안에서 편집하는 중이면 편집부터 끝낸다.
-		if (!popups.empty() && !input.keyboard.empty())
+		// 모달 창은 ModalButton이 받는다.
+		if (!popups.empty() && !popups.back().modal && !input.keyboard.empty())
 		{
 			const auto* key = std::get_if<KeyEvent>(&input.keyboard.back());
 			const FocusEntry* focus = FindFocusEntry(focusId);
@@ -682,7 +702,7 @@ namespace Reverie
 		// 하위 메뉴는 그대로 둔다. 닫으면 부모의 다른 줄을 고르는 데 두 번 눌러야 한다.
 		const auto pressed = std::ranges::find(popups, mouseTarget.window, &PopupState::id);
 		const bool onPopup = pressed != popups.end();
-		const auto firstClosed = onPopup ? std::find_if_not(pressed + 1, popups.end(), [](const PopupState& _popup) { return _popup.submenu; }) : popups.begin();
+		const auto firstClosed = onPopup ? std::find_if_not(pressed + 1, popups.end(), [](const PopupState& _popup) { return _popup.submenu; }) : popups.begin() + static_cast<std::ptrdiff_t>(CountModals());
 		if (firstClosed != popups.end())
 		{
 			popups.erase(firstClosed, popups.end());
@@ -802,7 +822,8 @@ namespace Reverie
 	{
 		RV_ASSERT(_id != InvalidWidgetId && _id != currentWindow);
 		const auto parent = std::ranges::find(popups, currentWindow, &PopupState::id);
-		popups.erase(parent != popups.end() ? parent + 1 : popups.begin(), popups.end());
+		const auto first = popups.begin() + static_cast<std::ptrdiff_t>(CountModals());
+		popups.erase(parent != popups.end() ? std::max(parent + 1, first) : first, popups.end());
 		popups.push_back({ _id, _anchor, frameCount });
 		if (keyTaken)
 			FocusPopup(_id);
@@ -811,6 +832,53 @@ namespace Reverie
 	void Context::ClosePopup(WidgetId _id)
 	{
 		popups.erase(std::ranges::find(popups, _id, &PopupState::id), popups.end());
+	}
+
+	void Context::CloseAllPopups()
+	{
+		popups.erase(popups.begin() + static_cast<std::ptrdiff_t>(CountModals()), popups.end());
+	}
+
+	void Context::OpenModal(WidgetId _id)
+	{
+		RV_ASSERT(inFrame && _id != InvalidWidgetId);
+		if (IsPopupOpen(_id))
+			return;
+		CloseAllPopups();
+		popups.push_back({ .id = _id, .openedFrame = frameCount, .takesFocus = true, .modal = true });
+		focusReturns.push_back({ _id, { focusId, editing } });
+		activeId = InvalidWidgetId;    // 끌던 것은 놓친다. 뒤쪽은 이제 뗌을 받지 못한다
+	}
+
+	std::size_t Context::CountModals() const
+	{
+		return static_cast<std::size_t>(std::ranges::find(popups, false, &PopupState::modal) - popups.begin());
+	}
+
+	WidgetId Context::GetOpenMenuBar() const
+	{
+		const std::size_t first = CountModals();
+		return first < popups.size() ? popups[first].menuBar : InvalidWidgetId;
+	}
+
+	bool Context::IsMenuWindow(WidgetId _id) const
+	{
+		const auto popup = std::ranges::find(popups, _id, &PopupState::id);
+		return popup != popups.end() && !popup->modal;
+	}
+
+	bool Context::TakeModalKey(Key _key)
+	{
+		if (!IsInTopModal() || input.keyboard.empty())
+			return false;
+		const auto* event = std::get_if<KeyEvent>(&input.keyboard.back());
+		if (event == nullptr || event->key != _key || event->modifiers != KeyModifiers{} || event->repeated)
+			return false;
+		const bool typing = editing || wasEditing;
+		if (_key == Key::Escape ? typing : focusVisible && !typing && focusId != InvalidWidgetId)
+			return false;    // Esc는 편집부터 끝내고, Enter는 포커스가 보이는 위젯이 먼저 받는다
+		input.keyboard.pop_back();
+		return true;
 	}
 
 	void Context::CloseSubmenu()

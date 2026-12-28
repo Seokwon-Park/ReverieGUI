@@ -55,6 +55,7 @@ namespace Reverie
 	{
 		bool row = false;         // 목록의 한 줄. Tab은 목록에 한 번만 멈추고 줄 사이는 방향키로 옮긴다
 		bool selected = false;    // 고른 줄. Tab으로 목록에 들어가면 여기부터 시작한다
+		bool isDefault = false;   // 모달 창이 열리면 여기에 포커스가 있다
 	};
 
 	// 앱의 창 밖으로 나가서 자기만의 OS 창이 필요한 것 하나. 창뿐 아니라 팝업과 툴팁도 될 수 있다.
@@ -190,9 +191,11 @@ namespace Reverie
 		// 단축키. 이번 프레임에 눌렀으면 true이고, 같은 키를 다음에 묻는 쪽은 false를 받는다. 매 프레임 부른다.
 		// WindowScope 안에서 부르면 그 창이 활성일 때만 받고, 밖에서 부르면 언제나 받는다.
 		// 팝업이 떠 있거나, 글자를 치는 중에 편집에 쓰는 키면 false다. 그래서 편집하는 중에도 Ctrl+S는 받지만 Delete는 받지 않는다.
+		// 맨 위의 모달 창 안에서 부르면 그 창이 받고, 뒤쪽은 받지 못한다.
 		// _repeats면 누르고 있는 동안 반복해서 받는다.
 		//   if (context.TakeShortcut("Ctrl+S")) Save();
 		[[nodiscard]] bool TakeShortcut(const Shortcut& _shortcut, bool _repeats = false);
+		[[nodiscard]] bool TakeModalKey(Key _key);    // ModalButton이 Enter와 Escape에 쓴다. 맨 위의 모달 창 안에서만 받는다
 
 		// 글자를 입력받는 중이면 true. TakeShortcut을 쓰지 않는 앱은 이때 단축키를 처리하지 않는 것이 좋다.
 		[[nodiscard]] bool WantsTextInput() const { return editing && focusId != InvalidWidgetId; }
@@ -202,7 +205,7 @@ namespace Reverie
 		// 누르고 있는 동안에는 부르지 말고 누른 순간의 결과를 뗄 때까지 쓴다.
 		[[nodiscard]] bool WantsMouse(Vec2 _position) const { return IsOnUI({ _position.x / pixels.scale, _position.y / pixels.scale }); }
 		[[nodiscard]] bool WantsMouse() const { return IsOnUI(input.mousePosition); }
-		// 글자를 치거나 포커스를 옮기는 데 쓸 키면 true. TakeShortcut으로 받을 키는 알 수 없으므로 앱에도 간다
+		// 글자를 치거나 포커스를 옮기는 데 쓸 키면 true. 모달 창이 떠 있으면 어떤 키든 true다. TakeShortcut으로 받을 키는 알 수 없으므로 앱에도 간다
 		[[nodiscard]] bool WantsKey(Key _key, KeyModifiers _modifiers = {}) const;
 
 		// 커서의 위치. 백엔드가 한자 후보 창을 띄울 곳으로 쓴다. 읽는 값은 화면 픽셀이다.
@@ -279,8 +282,17 @@ namespace Reverie
 		void OpenPopup(WidgetId _id);
 		void OpenPopup(WidgetId _id, const Rect& _anchor);
 		void ClosePopup(WidgetId _id);    // 자식도 함께 닫는다
-		void CloseAllPopups() { popups.clear(); }
+		void CloseAllPopups();            // 모달 창은 남는다
 		[[nodiscard]] bool IsPopupOpen(WidgetId _id) const;
+
+		// 모달 창. 그리는 것은 ModalScope이고 _id는 그 자리에서 GetId("이름")으로 얻은 값이다.
+		// 떠 있는 동안 뒤쪽은 마우스, 키, 단축키를 받지 않는다. 앱의 창 밖으로 나간 창도 마찬가지다.
+		// 바깥을 누르거나 앱의 창이 포커스를 잃어도 닫히지 않는다. ClosePopup이나 ModalScope::Close로 닫는다.
+		// 다만 ModalScope를 부르지 않은 프레임이 있으면 저절로 닫힌다.
+		// 어디서 열든 떠 있던 팝업은 닫히고, 먼저 열린 모달 창이 있으면 그 위에 뜬다.
+		// 열리면 포커스가 ModalKey::Enter를 준 버튼에 있다. 글자 칸에서 시작하려면 OpenModal 뒤에 SetFocus를 부른다. 닫히면 열기 전의 자리로 돌아간다.
+		void OpenModal(WidgetId _id);
+		[[nodiscard]] bool IsModalOpen() const { return CountModals() > 0; }
 
 		// 레이아웃에 놓인 위젯 안에서 오른쪽 버튼을 누르고 뗐다. 우클릭 메뉴를 열 때 쓴다.
 		[[nodiscard]] bool IsRightClicked(WidgetId _id) const;
@@ -324,6 +336,7 @@ namespace Reverie
 		friend class ScrollScope;    // 휠을 쓰고 안쪽 위젯의 포커스를 살핀다
 		friend class WindowScope;    // 창을 옮기고 크기를 바꾼다
 		friend class PopupScope;
+		friend class ModalScope;
 		friend class TreeScope;      // 들여쓰기의 깊이를 센다
 		friend class MenuBarScope;
 		friend class MenuScope;
@@ -365,6 +378,7 @@ namespace Reverie
 			bool                text = false;
 			bool                row = false;
 			bool                selected = false;
+			bool                isDefault = false;
 
 			[[nodiscard]] bool IsSameList(const FocusEntry& _other) const { return row && _other.row && window == _other.window && scroll == _other.scroll; }
 		};
@@ -389,7 +403,8 @@ namespace Reverie
 			std::uint64_t openedFrame = 0;
 			WidgetId      menuBar = InvalidWidgetId;    // 메뉴 바의 제목이 열었으면 그 메뉴 바
 			bool          submenu = false;              // anchor의 옆에 뜨고, 부모를 눌러도 닫히지 않는다
-			bool          takesFocus = false;           // 키보드로 열었다. 내용이 나타나면 포커스가 들어간다
+			bool          takesFocus = false;           // 키보드로 열었거나 모달 창이다. 내용이 나타나면 포커스가 들어간다
+			bool          modal = false;
 		};
 
 		struct DragState
@@ -439,6 +454,10 @@ namespace Reverie
 		[[nodiscard]] bool        IsOnUI(Vec2 _position) const;
 		void UpdateMouseTarget();
 		void CloseMissingPopups();
+		[[nodiscard]] std::size_t CountModals() const;               // popups에서 모달 창은 언제나 팝업보다 앞에 있다
+		[[nodiscard]] WidgetId    GetOpenMenuBar() const;            // 펼친 메뉴가 있는 메뉴 바
+		[[nodiscard]] bool        IsMenuWindow(WidgetId _id) const;  // 모달 창이 아닌 팝업
+		[[nodiscard]] bool        IsInTopModal() const { return !popups.empty() && popups.back().modal && popups.back().id == currentWindow; }
 		void CloseSubmenu();    // 지금 팝업에서 연 하위 메뉴
 
 		void ProcessInputQueue();
@@ -569,7 +588,7 @@ namespace Reverie
 		std::vector<WidgetId>                     savedOrder;                          // LoadWindows가 읽은 순서. 다음에 창이 나온 프레임에 한 번 적용한다
 		std::uint64_t                             savedOrderFrame = 0;                 // 읽은 프레임
 		Rect                                      windowArea;                          // 앱의 창 안에서 떠 있는 창의 제목 줄이 나갈 수 없는 범위
-		std::vector<PopupState>                   popups;                              // 떠 있는 것. 부모에서 자식으로
+		std::vector<PopupState>                   popups;                              // 떠 있는 것. 모달 창이 먼저고, 그다음이 부모에서 자식으로 팝업
 		WidgetId                                  currentWindow = InvalidWidgetId;     // 지금 창이나 팝업 안이면 그 ID
 		WidgetId                                  currentMenuBar = InvalidWidgetId;    // 지금 MenuBarScope 안이면 그 ID
 		MouseTarget                               mouseTarget;
@@ -587,6 +606,7 @@ namespace Reverie
 		std::unique_ptr<DockNode> nextDockLayout;    // 다음 프레임에 적용할 것
 		std::uint64_t             dockFrame = 0;     // 마지막으로 DockSpace를 부른 프레임
 		DrawList                  dockGuideList;     // 모든 창보다 위에 그린다
+		DrawList                  modalDimList;
 
 		WidgetId                  movingWindow = InvalidWidgetId;    // 제목 줄을 누르고 있는 창
 		Rect                      moveStartRect;                     // 옮기기 전으로 되돌릴 값들

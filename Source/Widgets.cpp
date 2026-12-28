@@ -539,19 +539,9 @@ namespace Reverie
 
 	bool Button(Context& _context, std::string_view _label, Size _width)
 	{
-		const Theme& theme = _context.GetTheme();
 		const WidgetId id = _context.GetId(_label);
 		const ButtonState state = _context.ControlBehavior(id);
-
-		const BoxScope box(_context,
-		{
-			.width = _width,
-			.padding = Padding::Symmetric(theme.paddingX, theme.paddingY),
-			.alignX = Align::Center,
-			.alignY = Align::Center,
-			.style = { .background = GetButtonColor(theme, state), .border = theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding, .clip = true },
-		}, id);
-		Text(_context, GetVisiblePart(_label));
+		AddButton(_context, id, _label, _width, state, _context.GetTheme().border);
 		return state.clicked;
 	}
 
