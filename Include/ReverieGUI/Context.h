@@ -339,6 +339,8 @@ namespace Reverie
 		friend class PopupScope;
 		friend class ModalScope;
 		friend class TreeScope;      // 들여쓰기의 깊이를 센다
+		friend class TableScope;     // 열의 폭을 기억한다
+		friend class TableRowScope;
 		friend class ListRows;       // 가려져 있어도 만들어야 하는 줄을 찾는다
 		friend class MenuBarScope;
 		friend class MenuScope;
@@ -584,6 +586,7 @@ namespace Reverie
 		};
 		std::unordered_map<WidgetId, ScrollState> scrolls;
 		std::unordered_map<WidgetId, bool>        expanded;
+		std::unordered_map<WidgetId, std::vector<float>> columnWidths;    // 사용자가 바꾼 표만. Fixed인 열은 폭, Grow인 열은 비율이다
 
 		// 마지막으로 연 색 고르기 상자. 회색이나 검은색을 지나도 고르던 색상과 채도를 잃지 않게 한다
 		struct PickedColor

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -59,6 +60,14 @@ namespace Reverie
 		Theme    before;
 	};
 
+	// 스크롤해도 위에 남는 한 줄. 내용과 폭이 같아서 스크롤바가 생겨도 칸이 어긋나지 않는다
+	struct ScrollHeader
+	{
+		float                 height = 0.0f;
+		Color                 background;
+		std::function<void()> build;            // 가로 상자 안에서 불린다. 영역의 ID 범위 밖이다. 없으면 줄도 없다
+	};
+
 	struct ScrollDesc
 	{
 		Size     width = Size::Grow();
@@ -67,6 +76,7 @@ namespace Reverie
 		float    gap = 0.0f;
 		BoxStyle style;
 		bool     stickToEnd = false;       // 끝을 보고 있으면 내용이 늘어도 계속 끝을 보인다. 로그용
+		ScrollHeader header;
 	};
 
 	// BoxScope처럼 쓰는 세로 상자. 내용이 넘치면 휠과 스크롤바로 움직인다.
@@ -96,9 +106,12 @@ namespace Reverie
 		Context&     context;
 		WidgetId     id;
 		WidgetId     barId;
-		std::size_t  focusBegin;    // 안쪽 위젯이 Tab 순서에서 시작하는 곳
+		std::size_t  focusBegin = 0;    // 안쪽 위젯이 Tab 순서에서 시작하는 곳
 		bool         stickToEnd;
 		float        barInset;      // 스크롤바가 둥근 모서리에 걸치지 않게 위아래로 띄우는 거리
+		bool         hasHeader;
+		float        headerHeight = 0.0f;
+		Color        headerColor;
 		ScrollScope* outer;         // 이 영역을 감싼 것
 
 		bool         updated = false;     // 아래 값이 정해졌다

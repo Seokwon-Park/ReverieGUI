@@ -21,5 +21,6 @@
 #include "ReverieGUI/ColorEdit.h"
 #include "ReverieGUI/ListRows.h"
 #include "ReverieGUI/Tree.h"
+#include "ReverieGUI/Table.h"
 #include "ReverieGUI/Tabs.h"
 #include "ReverieGUI/DragDrop.h"

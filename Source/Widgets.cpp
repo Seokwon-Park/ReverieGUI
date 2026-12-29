@@ -373,12 +373,11 @@ namespace Reverie
 		: context(_context)
 		, id(_context.GetId(_name))
 		, barId(HashId("##Scrollbar", id))
-		, focusBegin(_context.focusOrder.size())
 		, stickToEnd(_desc.stickToEnd)
 		, barInset(_desc.style.rounding * 0.5f)
-		, outer(std::exchange(_context.scrollScope, this))
+		, hasHeader(_desc.header.build != nullptr)
+		, outer(_context.scrollScope)
 	{
-		context.currentScroll = id;
 		// 바깥 상자 안에 [내용 | 스크롤바]를 놓는다. 밀려 올라간 내용이 테두리를 덮지 않게 그만큼 띄운다.
 		BoxStyle style = _desc.style;
 		style.clip = false;
@@ -389,6 +388,19 @@ namespace Reverie
 			.padding = Padding::All(style.border.A() != 0 ? style.borderThickness : 0.0f),
 			.style = style,
 		});
+		if (hasHeader)
+		{
+			headerHeight = context.GetPixelGrid().SnapLength(_desc.header.height);
+			headerColor = _desc.header.background;
+			context.OpenBox({ .width = Size::Grow(), .height = Size::Grow(), .direction = Direction::Column, .style = { .clip = true } });    // [제목 줄 | 내용]
+			const BoxScope header(context, { .width = Size::Grow(), .height = Size::Fixed(headerHeight), .style = { .background = headerColor, .clip = true } });
+			_desc.header.build();
+		}
+
+		// 제목 줄은 함께 밀리지 않으므로 이 영역의 것이 아니다
+		context.scrollScope = this;
+		context.currentScroll = id;
+		focusBegin = context.focusOrder.size();
 		context.OpenBox(
 		{
 			.width = Size::Grow(),
@@ -417,6 +429,8 @@ namespace Reverie
 		context.currentScroll = outer != nullptr ? outer->id : InvalidWidgetId;
 		context.layout->SetScroll(StaysAtEnd() ? Size::Unlimited : offset);    // 새 내용의 길이는 레이아웃이 끝나야 안다. 아주 크게 주면 거기서 끝에 맞춰 자른다
 		context.CloseBox();
+		if (hasHeader)
+			context.CloseBox();
 		if (maxOffset > 0.0f)
 			AddScrollbar();
 		context.PopId();
@@ -517,6 +531,11 @@ namespace Reverie
 		const float thickness = std::max(2.0f, theme.scrollbarWidth - 4.0f);
 		const float ratio = std::clamp(offset / maxOffset, 0.0f, 1.0f);
 
+		const BoxScope side(context, { .height = Size::Grow(), .direction = Direction::Column });
+		if (hasHeader)
+		{
+			const BoxScope corner(context, { .width = Size::Fixed(theme.scrollbarWidth), .height = Size::Fixed(headerHeight), .style = { .background = headerColor } });
+		}
 		const BoxScope column(context, { .height = Size::Grow(), .padding = Padding::Symmetric(0.0f, barInset) });
 		const BoxScope track(context, { .width = Size::Fixed(theme.scrollbarWidth), .height = Size::Grow(), .direction = Direction::Column, .alignX = Align::Center }, barId);
 		if (ratio > 0.0f)

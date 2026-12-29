@@ -67,8 +67,8 @@ namespace Reverie
 		return (font != nullptr ? font->GetHeight() : 0.0f) + _context.GetPixelGrid().SnapLength(GetRowPadding(_context.GetTheme()).top) * 2.0f;
 	}
 
-	// 가운데에 그리는 삼각형. Row면 오른쪽, Column이면 아래를 가리킨다. 글꼴에 없을 수 있어서 직접 그린다
-	inline void DrawArrow(DrawList& _draw, const Rect& _rect, Direction _direction, Color _color)
+	// 가운데에 그리는 삼각형. Row면 오른쪽, Column이면 아래를 가리키고 _reversed면 그 반대다. 글꼴에 없을 수 있어서 직접 그린다
+	inline void DrawArrow(DrawList& _draw, const Rect& _rect, Direction _direction, Color _color, bool _reversed = false)
 	{
 		// 화면 픽셀 한 줄씩 쌓는다
 		const PixelGrid& pixels = _draw.GetPixelGrid();
@@ -79,7 +79,7 @@ namespace Reverie
 		const float y = std::floor(rect.y + (rect.h - static_cast<float>(isRow ? 0 : length)) * 0.5f);
 		for (int i = 0; i < length; ++i)
 		{
-			const float half = static_cast<float>(length - i);
+			const float half = static_cast<float>(_reversed ? i + 1 : length - i);
 			const float offset = static_cast<float>(i);
 			_draw.AddRectFilled(pixels.FromPixels(isRow ? Rect{ x + offset, y - half, 1.0f, half * 2.0f } : Rect{ x - half, y + offset, half * 2.0f, 1.0f }), _color);
 		}
