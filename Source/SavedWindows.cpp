@@ -7,15 +7,17 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "DockTree.h"
 
-// 창의 위치와 도킹 배치를 글자로 바꾸고 읽는 곳. 한 줄에 하나씩이고, 칸마다 빈칸으로 나눈다.
+// 창의 위치, 표의 열 폭, 도킹 배치를 글자로 바꾸고 읽는 곳. 한 줄에 하나씩이고, 칸마다 빈칸으로 나눈다.
 //
 //   ReverieWindows 1
 //   Window 9c41a0f2 60 60 320 240     뒤에 있는 것부터. ID, x, y, 폭, 높이
+//   Columns 41c7e2b0 160 80 50        표의 ID와 열의 폭. 사용자가 바꾼 표만 있다
 //   Row 1                             비율. End까지가 자식이다
 //     Tabs 3 5d20b1c7
 //     Column 1
@@ -28,7 +30,7 @@ namespace Reverie
 {
 	namespace
 	{
-		constexpr std::string_view Header = "ReverieWindows 1";    // 형식이 바뀌면 번호를 올린다
+		constexpr std::string_view Header = "ReverieWindows 1";    // 예전 파일을 읽을 수 없게 바뀌면 번호를 올린다
 		constexpr float            MaxCoordinate = 1.0e6f;
 		constexpr int              MaxDepth = 32;                  // 망가진 파일이 스택을 다 쓰지 않게 한다
 
@@ -36,6 +38,12 @@ namespace Reverie
 		{
 			WidgetId id = InvalidWidgetId;
 			Rect     rect;
+		};
+
+		struct SavedColumns
+		{
+			WidgetId           table = InvalidWidgetId;
+			std::vector<float> widths;
 		};
 
 		void AppendId(std::string& _text, WidgetId _id)
@@ -129,6 +137,22 @@ namespace Reverie
 			return SavedWindow{ *id, { numbers[0], numbers[1], numbers[2], numbers[3] } };
 		}
 
+		std::optional<SavedColumns> ReadColumns(std::string_view _line)
+		{
+			const std::optional<WidgetId> table = ReadId(TakeWord(_line));
+			if (!table)
+				return std::nullopt;
+			SavedColumns columns = { *table, {} };
+			for (std::string_view word = TakeWord(_line); !word.empty(); word = TakeWord(_line))
+			{
+				const std::optional<float> width = ReadNumber(word);
+				if (!width || *width < 0.0f)
+					return std::nullopt;
+				columns.widths.push_back(*width);
+			}
+			return !columns.widths.empty() ? std::optional(std::move(columns)) : std::nullopt;
+		}
+
 		// _line은 이 칸의 첫 줄이고, 자식은 _text에서 이어서 읽는다
 		std::optional<DockNode> ReadNode(std::string_view _line, std::string_view& _text, int _depth)
 		{
@@ -193,6 +217,20 @@ namespace Reverie
 				AppendNumber(text, number);
 			text += '\n';
 		}
+
+		std::vector<WidgetId> tables;
+		for (const auto& [table, widths] : columnWidths)
+			tables.push_back(table);
+		std::ranges::sort(tables);
+		for (const WidgetId table : tables)
+		{
+			text += "Columns ";
+			AppendId(text, table);
+			for (const float width : columnWidths.at(table))
+				AppendNumber(text, width);
+			text += '\n';
+		}
+
 		if (const DockNode node = GetDockLayout(); !node.windows.empty() || !node.children.empty())
 			AppendNode(text, node, 0);
 		return text += "End\n";
@@ -207,12 +245,22 @@ namespace Reverie
 			return false;
 
 		std::vector<SavedWindow> saved;
+		std::unordered_map<WidgetId, std::vector<float>> savedColumns;
 		DockNode dockLayout;
 		std::string_view line = TakeLine(_text);
 		for (; !line.empty(); line = TakeLine(_text))
 		{
 			std::string_view rest = line;
-			if (TakeWord(rest) != "Window")
+			const std::string_view kind = TakeWord(rest);
+			if (kind == "Columns")
+			{
+				std::optional<SavedColumns> columns = ReadColumns(rest);
+				if (!columns)
+					return false;
+				savedColumns[columns->table] = std::move(columns->widths);
+				continue;
+			}
+			if (kind != "Window")
 				break;
 			const std::optional<SavedWindow> window = ReadWindow(rest);
 			if (!window)
@@ -229,6 +277,7 @@ namespace Reverie
 		if (!TakeLine(_text).empty())
 			return false;
 
+		columnWidths = std::move(savedColumns);
 		savedOrder.clear();
 		savedOrderFrame = frameCount;
 		for (const SavedWindow& window : saved)

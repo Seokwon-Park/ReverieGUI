@@ -53,7 +53,7 @@ namespace Reverie
 	//       row.NextColumn();
 	//       Text(context, files[i].size);
 	//   }
-	// 바꾼 폭은 표가 사라졌다 돌아와도 남아 있지만 앱을 끄면 없어진다.
+	// 바꾼 폭은 표가 사라졌다 돌아와도 남아 있다. 앱을 껐다 켜도 남기려면 Context::SaveWindows를 쓴다.
 	class TableScope
 	{
 	public:

@@ -241,6 +241,34 @@ TEST(Table, RemembersScrollPerPageAndSharesWidths)
 	CHECK(desk.Width(1) == 80.0f && desk.IsAligned(100));
 }
 
+TEST(Table, SavesChangedWidthsWithWindows)
+{
+	TableDesk desk;
+	desk.Move(10, 10);
+	const std::string untouched = desk.context.SaveWindows();
+	CHECK(untouched.find("Columns") == std::string::npos);
+	desk.DragBorder(1, 20);
+	desk.DragBorder(0, -30.25f);
+	const std::string text = desk.context.SaveWindows();
+
+	TableDesk restored;
+	REQUIRE(restored.context.LoadWindows(text));
+	CHECK(restored.context.SaveWindows() == text);    // 표를 아직 열지 않았어도 남는다
+	restored.Move(10, 10);
+	for (std::size_t i = 0; i < 3; ++i)
+		CHECK(restored.Width(i) == desk.Width(i));
+	CHECK(restored.Width(2) == 30.0f && restored.IsAligned(0) && restored.context.SaveWindows() == text);
+
+	REQUIRE(restored.context.LoadWindows(untouched));    // 적혀 있지 않은 표는 처음 폭이다
+	restored.Move(10, 10);
+	CHECK(restored.Width(0) == 170.0f && restored.Width(1) == 80.0f && restored.context.SaveWindows() == untouched);
+
+	REQUIRE(restored.context.LoadWindows(text));
+	restored.columns.pop_back();    // 새 버전의 앱에서 열이 달라졌다
+	restored.Move(10, 10);
+	CHECK(restored.Width(1) == 80.0f && restored.IsAligned(0));
+}
+
 TEST(Table, SelectsRowsWithMouseAndKeyboard)
 {
 	TableDesk desk;

@@ -266,7 +266,7 @@ namespace Reverie
 		[[nodiscard]] DockNode GetDockLayout() const;
 		[[nodiscard]] bool     IsWindowDocked(WidgetId _id) const;    // 이번 프레임의 DockSpace 뒤에 부른다
 
-		// 사용자가 바꾼 창의 위치와 크기, 앞뒤 순서, 도킹 배치를 글자로 바꾼다. 앱을 끌 때 저장했다가 켤 때 첫 프레임 전에 읽는다.
+		// 사용자가 바꾼 창의 위치와 크기, 앞뒤 순서, 도킹 배치, 표의 열 폭을 글자로 바꾼다. 앱을 끌 때 저장했다가 켤 때 첫 프레임 전에 읽는다.
 		// 파일은 앱이 다룬다. 어느 창이 열려 있는지는 앱이 정하므로 들어 있지 않다. 바뀐 것이 없으면 같은 글자가 나온다.
 		// 앱의 창 밖에 있던 것은 앱의 창에서 떨어진 거리로 저장한다. 바탕 화면의 제자리에 나오게 하려면 앱의 창도 원래 자리에 연다.
 		//   if (!context.LoadWindows(ReadFile("windows.txt")))
