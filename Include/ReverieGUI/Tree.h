@@ -13,6 +13,10 @@ namespace Reverie
 		bool selected = false;
 		bool leaf = false;           // 자식이 없다. 화살표를 그리지 않는다
 		bool defaultOpen = false;    // 한 번도 펼치거나 접지 않았을 때의 상태
+
+		// ListRows로 보이는 줄만 만들 때 쓴다
+		int  depth = -1;             // 들여 쓸 단계. 음수면 바깥에 열려 있는 TreeScope를 센다
+		int  parentRow = -1;         // 부모가 있는 줄의 번호. 왼쪽 키로 간다
 	};
 
 	// 트리의 한 줄. 화살표를 누르면 펼치거나 접고, 나머지를 누르면 IsClicked로 알린다.
@@ -29,6 +33,11 @@ namespace Reverie
 	// 키보드로는 위아래 키로 옮겨 간 줄도 IsClicked로 알리고, 좌우 키로 펼치거나 접는다. 접힌 줄에서 왼쪽 키는 부모로 간다.
 	// 라벨이 ID 범위도 된다. 이름이 바뀌거나 같은 이름이 있을 수 있으면 "이름###번호"로 준다.
 	// 접힌 줄도 범위는 유지하므로 우클릭 메뉴처럼 줄마다 하나인 것은 그 안에 만들면 된다.
+	//
+	// 줄이 수천 개로 늘 수 있으면 펼쳐진 줄을 먼저 늘어놓고 ListRows로 보이는 것만 만든다. 이때는 TreeScope를 겹치지 않으므로 ID가 모두 같은 범위에 있다.
+	//   std::vector<Row> rows;    // IsExpanded(GetId(라벨))이 true인 줄의 자식까지 순서대로 모은다
+	//   for (const int i : ListRows(context, static_cast<int>(rows.size())))
+	//       const TreeScope node(context, rows[i].label, { .leaf = rows[i].leaf, .depth = rows[i].depth, .parentRow = rows[i].parent });
 	class TreeScope
 	{
 	public:

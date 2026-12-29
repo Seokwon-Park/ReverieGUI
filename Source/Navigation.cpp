@@ -47,7 +47,7 @@ namespace Reverie
 
 	Context::FocusEntry Context::MakeFocusEntry(WidgetId _id) const
 	{
-		return { .id = _id, .window = currentWindow, .scroll = currentScroll, .menuBar = IsPopupOpen(currentWindow) ? InvalidWidgetId : currentMenuBar };
+		return { .id = _id, .window = currentWindow, .scroll = currentScroll, .menuBar = IsPopupOpen(currentWindow) ? InvalidWidgetId : currentMenuBar, .listRow = currentRow };
 	}
 
 	ButtonState Context::ControlBehavior(WidgetId _id, const Rect& _rect, const ControlDesc& _desc)
@@ -61,6 +61,13 @@ namespace Reverie
 		entry.row = _desc.row;
 		entry.selected = _desc.selected;
 		entry.isDefault = _desc.isDefault;
+		if (focusRow.list != InvalidWidgetId && focusRow == currentRow)
+		{
+			focusRow = {};
+			MoveFocus({ _id });
+			arrivedId = _id;
+			arrivedFrame = frameCount;
+		}
 		if (focusId != _id)
 			return state;
 
@@ -266,7 +273,7 @@ namespace Reverie
 			case Key::Down:  if (besideY || y <= 0.0f) continue; score = gapY + gapX * 2.0f + std::abs(to.x - from.x) * 0.01f; break;
 			default:
 				// 한 화면 안에서 가장 먼 것
-				if (besideY || (_key == Key::PageUp ? y >= 0.0f : y <= 0.0f) || std::abs(y) > std::max(page, from.h))
+				if (besideY || (_key == Key::PageUp ? y >= 0.0f : y <= 0.0f) || std::abs(y) > std::max(page, from.h) + 0.5f)
 					continue;
 				score = gapX * 2.0f - std::abs(y);
 				break;

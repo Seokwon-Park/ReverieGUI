@@ -309,6 +309,7 @@ namespace Reverie
 		dragScrolled = false;
 		focusSeen = false;
 		focusOrder.clear();
+		focusRow = std::exchange(nextFocusRow, {});
 		nextHoveredId = InvalidWidgetId;
 		activeSeen = false;
 		mouseCursor = MouseCursor::Arrow;
@@ -479,6 +480,7 @@ namespace Reverie
 		if (activeId == _id)
 		{
 			activeSeen = true;
+			activeRow = currentRow;
 			state.held = down;
 			state.clicked = mouseOver && input.IsReleased(MouseButton::Left) && !IsDragging();    // 끌고 와서 놓은 것은 클릭이 아니다
 		}

@@ -376,8 +376,9 @@ namespace Reverie
 		, focusBegin(_context.focusOrder.size())
 		, stickToEnd(_desc.stickToEnd)
 		, barInset(_desc.style.rounding * 0.5f)
-		, outerScroll(std::exchange(_context.currentScroll, id))
+		, outer(std::exchange(_context.scrollScope, this))
 	{
+		context.currentScroll = id;
 		// 바깥 상자 안에 [내용 | 스크롤바]를 놓는다. 밀려 올라간 내용이 테두리를 덮지 않게 그만큼 띄운다.
 		BoxStyle style = _desc.style;
 		style.clip = false;
@@ -402,44 +403,67 @@ namespace Reverie
 
 	ScrollScope::~ScrollScope()
 	{
+		if (!updated)
+			UpdateOffset();
+		if (const std::optional<LayoutRect> last = context.GetLayoutRect(id); last && !revealed)
+		{
+			const auto begin = context.focusOrder.begin() + static_cast<std::ptrdiff_t>(focusBegin);
+			const auto focused = std::ranges::find(begin, context.focusOrder.end(), context.focusId, &Context::FocusEntry::id);
+			if (focused != context.focusOrder.end() && focused->window == context.currentWindow)    // 안에서 연 팝업에 있는 것은 이 영역과 상관없다
+				RevealFocus(*last);
+		}
+
+		context.scrollScope = outer;
+		context.currentScroll = outer != nullptr ? outer->id : InvalidWidgetId;
+		context.layout->SetScroll(StaysAtEnd() ? Size::Unlimited : offset);    // 새 내용의 길이는 레이아웃이 끝나야 안다. 아주 크게 주면 거기서 끝에 맞춰 자른다
+		context.CloseBox();
+		if (maxOffset > 0.0f)
+			AddScrollbar();
+		context.PopId();
+		context.CloseBox();
+	}
+
+	float ScrollScope::UpdateOffset(float _added)
+	{
 		constexpr float MinHandleLength = 24.0f;
 
-		const LayoutRect last = context.GetLayoutRect(id).value_or(LayoutRect{});
-		const float viewLength = last.rect.h;
-		const float maxOffset = std::max(0.0f, last.content.y - viewLength);
-		const float trackLength = std::max(0.0f, viewLength - barInset * 2.0f);
-		const float handleLength = maxOffset > 0.0f ? std::min(trackLength, std::max(MinHandleLength, trackLength * viewLength / last.content.y)) : 0.0f;
-
-		float offset = context.GetScroll(id);
-		const float before = offset;
+		if (updated)
+			return offset;
+		updated = true;
+		offset = lastOffset = context.GetScroll(id);
+		const std::optional<LayoutRect> last = context.GetLayoutRect(id);
+		if (last)
+		{
+			const float viewLength = last->rect.h;
+			const float contentLength = last->content.y + _added;
+			const float trackLength = std::max(0.0f, viewLength - barInset * 2.0f);
+			maxOffset = std::max(0.0f, contentLength - viewLength);
+			lastMaxOffset = std::max(0.0f, last->content.y - viewLength);
+			handleLength = maxOffset > 0.0f ? std::min(trackLength, std::max(MinHandleLength, trackLength * viewLength / contentLength)) : 0.0f;
+		}
 		if (maxOffset > 0.0f)
 		{
 			const ButtonState state = context.ButtonBehavior(barId);
 			(void)state;    // 색은 AddScrollbar가 정한다
 			if (const std::optional<double> ratio = DragHandle(context, barId, Direction::Column, handleLength, std::clamp(offset / maxOffset, 0.0f, 1.0f)))
 				offset = static_cast<float>(*ratio * maxOffset);
-			ApplyInput(offset, last, maxOffset);
+			ApplyMouse(*last);
+
+			// 줄은 아직 부르지 않았으므로 지난 프레임의 끝에 포커스가 있던 곳을 본다
+			const Context::FocusEntry& focused = context.lostEntry;
+			if (focused.id == context.focusId && focused.scroll == id && focused.window == context.currentWindow)
+				RevealFocus(*last);
 		}
-		const float ratio = maxOffset > 0.0f ? std::clamp(offset / maxOffset, 0.0f, 1.0f) : 0.0f;
 
-		// 새 내용의 길이는 레이아웃이 끝나야 안다. 아주 크게 주면 거기서 끝에 맞춰 자른다.
-		if (stickToEnd && offset == before && before >= maxOffset - 0.5f)
-			offset = Size::Unlimited;
-
-		context.currentScroll = outerScroll;
-		context.layout->SetScroll(offset);
-		context.CloseBox();
-		if (maxOffset > 0.0f)
-			AddScrollbar(ratio, handleLength);
-		context.PopId();
-		context.CloseBox();
+		const float next = StaysAtEnd() ? Size::Unlimited : offset;
+		return last ? std::min(next, maxOffset) : next;
 	}
 
-	void ScrollScope::ApplyInput(float& _offset, const LayoutRect& _last, float _maxOffset)
+	void ScrollScope::ApplyMouse(const LayoutRect& _last)
 	{
 		constexpr float LinesPerStep = 3.0f;
 
-		// 안쪽 영역이 먼저 닫히므로 휠도 안쪽이 먼저 가져간다
+		// 안쪽 영역이 먼저 닫히므로 휠도 안쪽이 먼저 가져간다. ListRows가 있는 영역은 줄을 만들기 전에 가져간다
 		InputState& input = context.input;
 		const std::optional<LayoutRect> bar = context.GetLayoutRect(barId);
 		const bool mouseOver = context.IsMouseOnCurrentWindow()
@@ -447,8 +471,8 @@ namespace Reverie
 		if (mouseOver && input.mouseWheel != 0.0f)
 		{
 			const Font* font = context.GetDefaultFont();
-			_offset -= input.mouseWheel * LinesPerStep * (font != nullptr ? font->GetLineSpacing() : 20.0f);
-			_offset = std::clamp(_offset, 0.0f, _maxOffset);
+			offset -= input.mouseWheel * LinesPerStep * (font != nullptr ? font->GetLineSpacing() : 20.0f);
+			offset = std::clamp(offset, 0.0f, maxOffset);
 			input.mouseWheel = 0.0f;
 		}
 
@@ -462,45 +486,46 @@ namespace Reverie
 			const float above = view.y + edge - input.mousePosition.y;
 			const float below = input.mousePosition.y - (view.Bottom() - edge);
 			const float depth = above > 0.0f ? -above : std::max(0.0f, below);
-			const float next = std::clamp(_offset + depth / edge * MaxSpeed * context.GetDeltaTime(), 0.0f, _maxOffset);
-			context.dragScrolled = next != _offset;    // 안쪽이 끝에 닿았으면 바깥쪽이 이어서 민다
-			_offset = next;
-		}
-
-		// 키보드로 간 위젯이 가려져 있으면 보이는 만큼만 민다
-		const auto begin = context.focusOrder.begin() + static_cast<std::ptrdiff_t>(focusBegin);
-		const auto focused = std::ranges::find(begin, context.focusOrder.end(), context.focusId, &Context::FocusEntry::id);
-		if (!context.revealFocus || focused == context.focusOrder.end() || focused->window != context.currentWindow)
-			return;    // 안에서 연 팝업에 있는 것은 이 영역과 상관없다
-		if (const std::optional<LayoutRect> target = context.GetLayoutRect(context.focusId))
-		{
-			const float margin = context.GetTheme().gap;
-			const float above = _last.rect.y + margin - target->rect.y;
-			const float below = target->rect.Bottom() + margin - _last.rect.Bottom();
-			if (above > 0.0f)
-				_offset -= above;
-			else if (below > 0.0f)
-				_offset += std::min(below, -above);    // 영역보다 큰 위젯은 위쪽을 보인다
-			_offset = std::clamp(_offset, 0.0f, _maxOffset);
+			const float next = std::clamp(offset + depth / edge * MaxSpeed * context.GetDeltaTime(), 0.0f, maxOffset);
+			context.dragScrolled = next != offset;    // 안쪽이 끝에 닿았으면 바깥쪽이 이어서 민다
+			offset = next;
 		}
 	}
 
-	void ScrollScope::AddScrollbar(float _ratio, float _handleLength)
+	// 키보드로 간 위젯이 가려져 있으면 보이는 만큼만 민다
+	void ScrollScope::RevealFocus(const LayoutRect& _last)
+	{
+		const std::optional<LayoutRect> target = context.revealFocus && maxOffset > 0.0f ? context.GetLayoutRect(context.focusId) : std::nullopt;
+		if (!target)
+			return;
+		revealed = true;
+		const float margin = context.GetTheme().gap;
+		const float above = _last.rect.y + margin - target->rect.y;
+		const float below = target->rect.Bottom() + margin - _last.rect.Bottom();
+		if (above > 0.0f)
+			offset -= above;
+		else if (below > 0.0f)
+			offset += std::min(below, -above);    // 영역보다 큰 위젯은 위쪽을 보인다
+		offset = std::clamp(offset, 0.0f, maxOffset);
+	}
+
+	void ScrollScope::AddScrollbar()
 	{
 		const Theme& theme = context.GetTheme();
 		const bool held = context.GetActiveId() == barId;
 		const Color color = held ? theme.controlHeld : context.GetHoveredId() == barId ? theme.controlHovered : theme.control;
 		const float thickness = std::max(2.0f, theme.scrollbarWidth - 4.0f);
+		const float ratio = std::clamp(offset / maxOffset, 0.0f, 1.0f);
 
 		const BoxScope column(context, { .height = Size::Grow(), .padding = Padding::Symmetric(0.0f, barInset) });
 		const BoxScope track(context, { .width = Size::Fixed(theme.scrollbarWidth), .height = Size::Grow(), .direction = Direction::Column, .alignX = Align::Center }, barId);
-		if (_ratio > 0.0f)
-			Spacer(context, _ratio);
+		if (ratio > 0.0f)
+			Spacer(context, ratio);
 		{
-			const BoxScope handle(context, { .width = Size::Fixed(thickness), .height = Size::Fixed(_handleLength), .style = { .background = color, .rounding = theme.rounding } });
+			const BoxScope handle(context, { .width = Size::Fixed(thickness), .height = Size::Fixed(handleLength), .style = { .background = color, .rounding = theme.rounding } });
 		}
-		if (_ratio < 1.0f)
-			Spacer(context, 1.0f - _ratio);
+		if (ratio < 1.0f)
+			Spacer(context, 1.0f - ratio);
 	}
 
 	void Text(Context& _context, std::string_view _text)

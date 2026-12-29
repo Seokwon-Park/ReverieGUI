@@ -26,6 +26,7 @@
 namespace Reverie
 {
 	class LayoutTree;
+	class ScrollScope;
 	class TextEditor;
 	class DockTree;
 	struct DockNode;
@@ -338,6 +339,7 @@ namespace Reverie
 		friend class PopupScope;
 		friend class ModalScope;
 		friend class TreeScope;      // 들여쓰기의 깊이를 센다
+		friend class ListRows;       // 가려져 있어도 만들어야 하는 줄을 찾는다
 		friend class MenuBarScope;
 		friend class MenuScope;
 		friend bool MenuItem(Context& _context, std::string_view _label, const MenuItemDesc& _desc);
@@ -367,6 +369,15 @@ namespace Reverie
 			DrawList      drawList;
 		};
 
+		// ListRows의 한 줄. 위젯은 자기가 있는 줄을 기억해서, 가려져도 그 줄을 계속 만들게 한다
+		struct RowPlace
+		{
+			WidgetId list = InvalidWidgetId;
+			int      index = -1;
+
+			[[nodiscard]] bool operator==(const RowPlace&) const = default;
+		};
+
 		// 이번 프레임에 불린, 키보드를 받을 수 있는 위젯
 		struct FocusEntry
 		{
@@ -374,6 +385,7 @@ namespace Reverie
 			WidgetId            window = InvalidWidgetId;
 			WidgetId            scroll = InvalidWidgetId;     // 가장 안쪽의 ScrollScope
 			WidgetId            menuBar = InvalidWidgetId;    // 메뉴 바의 제목이면 그 메뉴 바
+			RowPlace            listRow;
 			std::optional<Rect> rect;                         // 레이아웃 밖에 놓인 위젯만
 			bool                text = false;
 			bool                row = false;
@@ -517,6 +529,8 @@ namespace Reverie
 		WidgetId              activeId = InvalidWidgetId;
 		bool                  activeSeen = false;            // active 위젯이 이번 프레임에도 불렸는지
 		double                activeValue = 0.0;
+		RowPlace              currentRow;                    // 지금 만드는 줄
+		RowPlace              activeRow;                     // active 위젯이 있는 줄
 
 		double time = 0.0;              // deltaTime의 합
 		double lastPressTime = 0.0;     // 더블클릭 판정용
@@ -532,7 +546,10 @@ namespace Reverie
 		std::uint64_t               arrivedFrame = 0;
 		Rect                        lostRect;               // 포커스가 있던 위젯이 사라졌을 때 가까운 것을 찾는다
 		FocusEntry                  lostEntry;
-		WidgetId                    currentScroll = InvalidWidgetId;    // 지금 열려 있는 가장 안쪽의 ScrollScope
+		RowPlace                    nextFocusRow;           // 다음 프레임에 포커스를 받을 줄. 아직 만들지 않은 줄일 수 있어서 위젯 대신 번호로 정한다
+		RowPlace                    focusRow;               // 지난 프레임에 정한 것
+		ScrollScope*                scrollScope = nullptr;              // 지금 열려 있는 가장 안쪽의 ScrollScope
+		WidgetId                    currentScroll = InvalidWidgetId;    // 그 ID
 		WidgetId                    enteredWindow = InvalidWidgetId;    // Ctrl+Tab으로 온 창. 내용이 나타나면 포커스가 들어간다
 		std::uint32_t               windowSerial = 0;
 		std::vector<FocusReturn>    focusReturns;           // 부모에서 자식으로

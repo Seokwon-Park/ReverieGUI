@@ -25,7 +25,7 @@ namespace Reverie
 		const Theme& theme = context.GetTheme();
 		const InputState& input = context.GetInput();
 		const ButtonState state = context.ControlBehavior(id, { .row = true, .selected = _desc.selected });
-		const float left = theme.paddingX * 0.5f + theme.indent * static_cast<float>(context.treeDepth);
+		const float left = theme.paddingX * 0.5f + theme.indent * static_cast<float>(_desc.depth >= 0 ? _desc.depth : context.treeDepth);
 		open = !_desc.leaf && context.IsExpanded(id, _desc.defaultOpen);
 
 		// 화살표도 같은 줄이라서 따로 위젯을 만들지 않고 누른 곳으로 가른다
@@ -45,6 +45,11 @@ namespace Reverie
 		{
 			open = !open;
 			context.SetExpanded(id, open);
+		}
+		else if (_desc.parentRow >= 0)
+		{
+			if (context.TakeKey(id, Key::Left))
+				context.nextFocusRow = { context.currentRow.list, _desc.parentRow };
 		}
 		else if (const WidgetId parent = context.idStack.back(); context.treeDepth > 0 && context.GetLayoutRect(parent) && context.TakeKey(id, Key::Left))
 		{

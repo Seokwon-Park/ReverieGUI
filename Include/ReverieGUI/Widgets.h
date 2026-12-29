@@ -85,16 +85,29 @@ namespace Reverie
 		ScrollScope& operator=(const ScrollScope&) = delete;
 
 	private:
-		void ApplyInput(float& _offset, const LayoutRect& _last, float _maxOffset);
-		void AddScrollbar(float _ratio, float _handleLength);
+		friend class ListRows;
 
-		Context&    context;
-		WidgetId    id;
-		WidgetId    barId;
-		std::size_t focusBegin;    // 안쪽 위젯이 Tab 순서에서 시작하는 곳
-		bool        stickToEnd;
-		float       barInset;      // 스크롤바가 둥근 모서리에 걸치지 않게 위아래로 띄우는 거리
-		WidgetId    outerScroll;   // 이 영역을 감싼 ScrollScope
+		float UpdateOffset(float _added = 0.0f);    // 이번 프레임의 입력을 반영하고 밀 거리를 돌려준다. _added는 지난 프레임보다 늘어난 내용의 길이
+		[[nodiscard]] bool StaysAtEnd() const { return stickToEnd && offset == lastOffset && offset >= lastMaxOffset - 0.5f; }
+		void  ApplyMouse(const LayoutRect& _last);
+		void  RevealFocus(const LayoutRect& _last);
+		void  AddScrollbar();
+
+		Context&     context;
+		WidgetId     id;
+		WidgetId     barId;
+		std::size_t  focusBegin;    // 안쪽 위젯이 Tab 순서에서 시작하는 곳
+		bool         stickToEnd;
+		float        barInset;      // 스크롤바가 둥근 모서리에 걸치지 않게 위아래로 띄우는 거리
+		ScrollScope* outer;         // 이 영역을 감싼 것
+
+		bool         updated = false;     // 아래 값이 정해졌다
+		bool         revealed = false;
+		float        offset = 0.0f;
+		float        maxOffset = 0.0f;
+		float        lastOffset = 0.0f;
+		float        lastMaxOffset = 0.0f;
+		float        handleLength = 0.0f;
 	};
 
 	// 색을 주지 않으면 Theme::text
