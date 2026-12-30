@@ -42,7 +42,6 @@ project "ReverieGUI.Tests"
             "%{wks.location}/Backends/Renderer/DX12",
             "%{wks.location}/Backends/Renderer/OpenGL",
         }
-        links { "ReverieGUI.Win32", "ReverieGUI.DX11", "ReverieGUI.DX12", "ReverieGUI.OpenGL" }
         defines { "NOMINMAX", "WIN32_LEAN_AND_MEAN" }
 
     filter "not system:windows"
@@ -52,7 +51,6 @@ project "ReverieGUI.Tests"
     if RV_VULKAN_INCLUDE_DIR and os.istarget("windows") then
         includedirs { "%{wks.location}/Backends/Renderer/Vulkan" }
         externalincludedirs { RV_VULKAN_INCLUDE_DIR }
-        links { "ReverieGUI.Vulkan" }
     else
         removefiles { "Source/Vulkan*.cpp" }
     end
@@ -60,7 +58,7 @@ project "ReverieGUI.Tests"
     if RV_LIMINAL_DIR then
         includedirs { "%{wks.location}/Backends/Platform/Liminal" }
         externalincludedirs { path.join(RV_LIMINAL_DIR, "Include") }
-        links { "ReverieGUI.Liminal", "Liminal" }
+        links { "Liminal" }
     else
         removefiles { "Source/Liminal*.cpp" }
     end

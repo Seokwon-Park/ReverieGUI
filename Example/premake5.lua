@@ -38,7 +38,6 @@ local function ExampleProject(_name)
         filter "system:windows"
             systemversion "latest"
             includedirs { "%{wks.location}/Backends/Platform/Win32", "%{wks.location}/Backends/Renderer/DX11" }
-            links { "ReverieGUI.Win32", "ReverieGUI.DX11" }
             defines { "NOMINMAX", "WIN32_LEAN_AND_MEAN" }
 
         filter "action:vs*"
@@ -64,5 +63,5 @@ if RV_LIMINAL_DIR and os.istarget("windows") then    -- 렌더러가 아직 DX11
         defines { "RV_EXAMPLE_LIMINAL" }
         includedirs { "%{wks.location}/Backends/Platform/Liminal" }
         externalincludedirs { path.join(RV_LIMINAL_DIR, "Include") }
-        links { "ReverieGUI.Liminal", "Liminal" }
+        links { "Liminal" }
 end
