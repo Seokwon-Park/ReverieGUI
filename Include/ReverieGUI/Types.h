@@ -13,6 +13,7 @@ namespace Reverie
 
 	// 엔진과 같은 타입이라 변환 없이 주고받는다
 	using Vec2 = Daydream::Vector2;
+	using Vec3 = Daydream::Vector3;
 
 	// ---------------------------------------------------------------- Rect
 

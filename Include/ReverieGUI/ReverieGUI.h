@@ -24,3 +24,4 @@
 #include "ReverieGUI/Table.h"
 #include "ReverieGUI/Tabs.h"
 #include "ReverieGUI/DragDrop.h"
+#include "ReverieGUI/ViewGizmo.h"

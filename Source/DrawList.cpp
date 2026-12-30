@@ -338,6 +338,33 @@ namespace Reverie
 		}
 	}
 
+	void DrawList::AddTextOnPlane(Font& _font, Vec2 _topLeft, Vec2 _axisX, Vec2 _axisY, Color _color, std::string_view _line)
+	{
+		if (_color.A() == 0 || clipStack.back().IsEmpty())
+			return;
+
+		const Vec2 origin = _topLeft * pixels.scale;
+		const float ascent = _font.GetAscent() * pixels.scale;
+		float pen = 0.0f;
+		for (std::size_t offset = 0; offset < _line.size();)
+		{
+			const Glyph& glyph = _font.GetGlyph(DecodeUtf8(_line, offset));
+			if (glyph.texture != InvalidTexture)
+			{
+				const auto place = [&](float _x, float _y) { return origin + _axisX * (pen + _x) + _axisY * (ascent + _y); };
+				const Rect& box = glyph.box;
+				const Rect& uv = glyph.uv;
+				const Index base = static_cast<Index>(vertices.size());
+				vertices.push_back({ place(box.x, box.y), { uv.x, uv.y }, _color });
+				vertices.push_back({ place(box.Right(), box.y), { uv.Right(), uv.y }, _color });
+				vertices.push_back({ place(box.Right(), box.Bottom()), { uv.Right(), uv.Bottom() }, _color });
+				vertices.push_back({ place(box.x, box.Bottom()), { uv.x, uv.Bottom() }, _color });
+				AddIndices(glyph.texture, { base, base + 1, base + 2, base, base + 2, base + 3 });
+			}
+			pen += glyph.advance;
+		}
+	}
+
 	void DrawList::AddIndices(TextureId _texture, std::initializer_list<Index> _indices)
 	{
 		const Rect clip = pixels.ToPixels(clipStack.back());

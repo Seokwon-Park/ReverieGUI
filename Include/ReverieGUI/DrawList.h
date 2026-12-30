@@ -84,6 +84,10 @@ namespace Reverie
 		// 크기는 Font::MeasureText와 같다.
 		void AddText(Font& _font, Vec2 _topLeft, Color _color, std::string_view _text);
 
+		// 비스듬한 면에 적힌 것처럼 기울이고 늘린 한 줄. _axisX와 _axisY는 글자에서 오른쪽과 아래로 1만큼 간 것이 화면에서 움직이는 거리다.
+		// 픽셀에 맞추지 않으므로 AddText보다 흐리다.
+		void AddTextOnPlane(Font& _font, Vec2 _topLeft, Vec2 _axisX, Vec2 _axisY, Color _color, std::string_view _line);
+
 		// 결과
 		[[nodiscard]] std::span<const Vertex>      GetVertices() const { return vertices; }
 		[[nodiscard]] std::span<const Index>       GetIndices() const { return indices; }
