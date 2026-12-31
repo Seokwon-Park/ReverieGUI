@@ -59,6 +59,7 @@ namespace Reverie
 		float modalGap = 12.0f;          // 모달 창에 세로로 놓은 것 사이
 		float modalButtonWidth = 80.0f;  // ModalButton의 최소 폭. 글자가 길면 넓어진다
 
+		float disabledOpacity = 0.5f;    // DisabledScope 안의 것을 그릴 때 곱하는 불투명도
 		float tooltipDelay = 0.5f;       // 마우스를 올리고 툴팁이 뜰 때까지의 초
 		float submenuDelay = 0.2f;       // 마우스를 올리고 하위 메뉴가 열리거나 닫힐 때까지의 초
 

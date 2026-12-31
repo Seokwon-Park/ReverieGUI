@@ -158,12 +158,14 @@ namespace Reverie
 			AddTabBar(titleHeight, _desc.open);
 		else
 			AddTitleBar(_title, titleHeight, _desc.open);
+		context.SetDisabled(context.outerLayers.back().disabled);    // 제목 줄은 언제나 쓸 수 있고 내용만 바깥의 DisabledScope를 따른다
 		body.emplace(context, "##Body", ScrollDesc{ .padding = _desc.padding, .gap = _desc.gap, .style = { .rounding = theme.rounding } });
 	}
 
 	WindowScope::~WindowScope()
 	{
 		body.reset();
+		context.SetDisabled(false);
 		if (resizable)
 			HandleResize();    // 안쪽 위젯보다 나중에 불러야 테두리가 위에 있다
 		context.EndLayout();

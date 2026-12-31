@@ -43,6 +43,7 @@ namespace Reverie
 			Color       textColor;
 			bool        wrap = false;
 
+			float opacity = 1.0f;     // 이 노드가 그리는 것에만 곱한다. 자식은 저마다 가진다
 			int   drawing = -1;       // drawings의 번호
 			bool  scrolls = false;
 			float scroll = 0.0f;      // 자식을 위로 미는 거리. 이것만 받은 단위 그대로다. Compute가 내용의 끝을 넘지 않게 자른다
@@ -64,9 +65,9 @@ namespace Reverie
 		using PlaceFunction = std::function<Vec2(Vec2)>;
 		void BeginFloating(WidgetId _id, const BoxDesc& _desc, PlaceFunction _place, const PixelGrid& _pixels);
 
-		void Open(WidgetId _id, const BoxDesc& _desc);
+		void Open(WidgetId _id, const BoxDesc& _desc, float _opacity);
 		void Close();
-		void AddText(Font& _font, std::string_view _text, Color _color, bool _wrap);
+		void AddText(Font& _font, std::string_view _text, Color _color, bool _wrap, float _opacity);
 
 		void SetDrawing(DrawFunction _draw);   // 지금 열린 상자
 		void SetScroll(float _offset);         // 지금 열린 상자. 넘친 자식을 세로로 민다

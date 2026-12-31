@@ -336,6 +336,7 @@ namespace Reverie
 		RV_ASSERT(outerLayers.empty() && "창이나 팝업이 끝나기 전에 EndFrame을 불렀다");
 		RV_ASSERT(drawList.GetClipDepth() == 1 && "PopClipRect를 부르지 않은 PushClipRect가 있다");
 		RV_ASSERT(idStack.size() == 1 && "PopId를 부르지 않은 PushId가 있다");
+		RV_ASSERT(!disabled && "DisabledScope가 끝나기 전에 EndFrame을 불렀다");
 
 		const bool dragged = IsDragging() && !input.IsReleased(MouseButton::Left);
 		const bool labeled = dragged && !drag.label.empty();
@@ -447,7 +448,18 @@ namespace Reverie
 			idStack.pop_back();
 	}
 
+	void Context::SetDisabled(bool _disabled)
+	{
+		disabled = _disabled;
+		currentDrawList->SetOpacity(GetOpacity());    // 레이아웃 밖에 바로 그리는 것도 흐려진다
+	}
+
 	ButtonState Context::ButtonBehavior(WidgetId _id, const Rect& _rect)
+	{
+		return UpdateButton(_id, _rect, disabled);
+	}
+
+	ButtonState Context::UpdateButton(WidgetId _id, const Rect& _rect, bool _disabled)
 	{
 		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 위젯을 부를 수 있다");
 		RV_ASSERT(_id != InvalidWidgetId);
@@ -464,8 +476,15 @@ namespace Reverie
 		// 다른 곳에서 누른 채 끌고 들어온 마우스에는 반응하지 않는다
 		const bool available = activeId == _id || (activeId == InvalidWidgetId && (!down || pressed));
 
+		// 누를 수 없는 위젯도 마우스는 가린다. 그래야 뒤에 있는 것이 대신 눌리지 않고, 왜 누를 수 없는지 툴팁으로 알려 줄 수 있다.
 		if (mouseOver && available)
 			nextHoveredId = _id;
+		if (_disabled)
+		{
+			if (activeId == _id)
+				activeId = InvalidWidgetId;    // 누르고 있는 동안 누를 수 없게 됐다
+			return {};
+		}
 
 		// 이번 프레임에 위에 다른 위젯이 겹쳐 있는지는 아직 모른다. 그래서 지난 프레임의 결과로 판정한다.
 		const bool hovered = mouseOver && available && hoveredId == _id;
@@ -539,7 +558,7 @@ namespace Reverie
 	{
 		RV_ASSERT(inLayout && "BeginLayout과 EndLayout 사이에서만 상자를 만들 수 있다");
 		if (inLayout)
-			layout->Open(_id, _desc);
+			layout->Open(_id, _desc, GetOpacity());
 	}
 
 	void Context::CloseBox()
@@ -553,7 +572,7 @@ namespace Reverie
 	{
 		RV_ASSERT(inLayout && "BeginLayout과 EndLayout 사이에서만 글자를 넣을 수 있다");
 		if (inLayout && defaultFont != nullptr)
-			layout->AddText(*defaultFont, _text, _color, _wrap);
+			layout->AddText(*defaultFont, _text, _color, _wrap, GetOpacity());
 	}
 
 	void Context::SetBoxDrawing(DrawFunction _draw)
@@ -737,7 +756,7 @@ namespace Reverie
 		window.lastFrame = frameCount;
 		window.drawList.Reset(atlas->GetWhitePixel(), window.detached ? window.shown : GetDisplayRect(), pixels);    // 위젯은 지난 프레임의 자리로 판정한다
 
-		outerLayers.push_back({ std::move(layout), inLayout, currentWindow, currentDrawList, treeDepth });
+		outerLayers.push_back({ std::move(layout), inLayout, currentWindow, currentDrawList, treeDepth, disabled });
 		if (spareLayouts.empty())
 			spareLayouts.push_back(std::make_unique<LayoutTree>());
 		layout = std::move(spareLayouts.back());
@@ -746,6 +765,7 @@ namespace Reverie
 		treeDepth = 0;
 		currentWindow = _id;
 		currentDrawList = &window.drawList;
+		SetDisabled(false);
 		return window;
 	}
 
@@ -759,6 +779,7 @@ namespace Reverie
 		currentWindow = outer.window;
 		currentDrawList = outer.drawList;
 		treeDepth = outer.treeDepth;
+		SetDisabled(outer.disabled);
 		outerLayers.pop_back();
 	}
 
@@ -871,7 +892,7 @@ namespace Reverie
 
 	bool Context::TakeModalKey(Key _key)
 	{
-		if (!IsInTopModal() || input.keyboard.empty())
+		if (disabled || !IsInTopModal() || input.keyboard.empty())
 			return false;
 		const auto* event = std::get_if<KeyEvent>(&input.keyboard.back());
 		if (event == nullptr || event->key != _key || event->modifiers != KeyModifiers{} || event->repeated)
@@ -909,7 +930,7 @@ namespace Reverie
 
 	bool Context::IsRightClicked(WidgetId _id) const
 	{
-		if (!input.IsReleased(MouseButton::Right) || !IsMouseOnCurrentWindow() || rightPressTarget != mouseTarget)
+		if (disabled || !input.IsReleased(MouseButton::Right) || !IsMouseOnCurrentWindow() || rightPressTarget != mouseTarget)
 			return false;
 		const auto found = layoutRects.find(_id);
 		return found != layoutRects.end() && found->second.visible.Contains(input.mousePosition) && found->second.visible.Contains(rightPressPosition);

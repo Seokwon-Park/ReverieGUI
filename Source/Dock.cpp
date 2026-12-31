@@ -133,7 +133,7 @@ namespace Reverie
 		for (std::size_t i = 0; i < splitters.size(); ++i)
 		{
 			const bool isRow = splitters[i].direction == Direction::Row;
-			const ButtonState state = ButtonBehavior(splitters[i].id, GetGrabRect(splitters[i], theme.splitterGrabSize));
+			const ButtonState state = UpdateButton(splitters[i].id, GetGrabRect(splitters[i], theme.splitterGrabSize), false);
 			if (state.hovered || state.held)
 				SetMouseCursor(isRow ? MouseCursor::ResizeHorizontal : MouseCursor::ResizeVertical);
 			if (activeId != splitters[i].id)

@@ -90,8 +90,8 @@ namespace Reverie
 	{
 		const WidgetId id = context.GetId(_name);
 		const auto popup = std::ranges::find(context.popups, id, &Context::PopupState::id);
-		if (popup == context.popups.end())
-			return;
+		if (popup == context.popups.end() || context.IsDisabled())
+			return;    // 열려 있는 동안 누를 수 없게 됐으면 불리지 않은 팝업이 되어 닫힌다
 
 		// 위나 아래 중 넓은 쪽에 들어가야 연 위젯을 가리지 않는다. 마우스 위치에 연 것은 가릴 것이 없다.
 		// 하위 메뉴는 옆에 뜨므로 화면 높이를 다 써도 된다.
@@ -213,7 +213,7 @@ namespace Reverie
 
 		// 열려 있는 메뉴가 밖의 입력을 막으므로 ButtonBehavior는 다른 제목에 올라온 마우스를 모른다
 		const bool barOpen = context.GetOpenMenuBar() == context.currentMenuBar;
-		const bool mouseOver = _enabled && last && input.mouseInside && context.mouseTarget.blocked && !context.mouseIgnored
+		const bool mouseOver = _enabled && !context.IsDisabled() && last && input.mouseInside && context.mouseTarget.blocked && !context.mouseIgnored
 			&& context.FindWindowAt(input.mousePosition, context.frameCount - 1) == context.currentWindow && last->visible.Contains(input.mousePosition);
 		const bool pressed = context.GetActiveId() == id && input.IsPressed(MouseButton::Left);
 		if (last && (pressed || (barOpen && mouseOver) || state.activated || context.TakeKey(id, Key::Down)))

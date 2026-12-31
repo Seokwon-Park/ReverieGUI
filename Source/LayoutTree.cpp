@@ -132,7 +132,7 @@ namespace Reverie
 		textBuffer.clear();
 		place = nullptr;
 
-		Open(_id, _desc);
+		Open(_id, _desc, 1.0f);
 		const Rect rect = pixels.ToPixels(_rect);
 		nodes[0].desc.width = Size::Fixed(rect.w);
 		nodes[0].desc.height = Size::Fixed(rect.h);
@@ -165,7 +165,7 @@ namespace Reverie
 		return index;
 	}
 
-	void LayoutTree::Open(WidgetId _id, const BoxDesc& _desc)
+	void LayoutTree::Open(WidgetId _id, const BoxDesc& _desc, float _opacity)
 	{
 		RV_ASSERT(_desc.width.min <= _desc.width.max && _desc.height.min <= _desc.height.max);
 		RV_ASSERT((_desc.width.kind != Size::Kind::Grow || _desc.width.value > 0.0f) && "Grow의 비율은 0보다 커야 한다");
@@ -174,6 +174,7 @@ namespace Reverie
 		Node node;
 		node.id = _id;
 		node.desc = ToPixels(_desc);
+		node.opacity = _opacity;
 		const int index = Append(std::move(node));
 		openStack.push_back(index);
 	}
@@ -185,7 +186,7 @@ namespace Reverie
 			openStack.pop_back();
 	}
 
-	void LayoutTree::AddText(Font& _font, std::string_view _text, Color _color, bool _wrap)
+	void LayoutTree::AddText(Font& _font, std::string_view _text, Color _color, bool _wrap, float _opacity)
 	{
 		Node node;
 		node.font = &_font;
@@ -193,6 +194,7 @@ namespace Reverie
 		node.textLength = _text.size();
 		node.textColor = _color;
 		node.wrap = _wrap;
+		node.opacity = _opacity;
 		if (_wrap)
 			node.desc.width = Size::Grow();
 		textBuffer += _text;
@@ -416,8 +418,10 @@ namespace Reverie
 
 	void LayoutTree::Draw(DrawList& _drawList)
 	{
+		const float opacity = _drawList.GetOpacity();
 		if (!nodes.empty())
 			DrawNode(0, _drawList);
+		_drawList.SetOpacity(opacity);
 		drawings.clear();   // 캡처한 것을 다음 프레임까지 붙잡지 않는다
 	}
 
@@ -431,6 +435,7 @@ namespace Reverie
 		const Rect& rect = node.result.rect;
 		const BoxStyle& style = node.desc.style;
 		node.result.visible = rect.Intersect(_drawList.GetClipRect());
+		_drawList.SetOpacity(node.opacity);
 
 		if (node.font != nullptr)
 		{

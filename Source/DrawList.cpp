@@ -66,6 +66,15 @@ namespace Reverie
 		indices.clear();
 		commands.clear();
 		clipStack.assign(1, _fullClip);
+		opacity = 1.0f;
+	}
+
+	Color DrawList::Fade(Color _color) const
+	{
+		if (opacity == 1.0f)
+			return _color;
+		const float alpha = std::clamp(static_cast<float>(_color.A()) * opacity, 0.0f, 255.0f);
+		return Color::FromBytes(_color.R(), _color.G(), _color.B(), static_cast<std::uint8_t>(alpha + 0.5f));
 	}
 
 	void DrawList::SetFullClip(const Rect& _fullClip)
@@ -99,6 +108,7 @@ namespace Reverie
 
 	void DrawList::AddRectFilled(const Rect& _rect, Color _color, float _rounding)
 	{
+		_color = Fade(_color);
 		if (_color.A() != 0 && !IsClipped(_rect))
 			FillRect(pixels.ToPixels(_rect), _color, _rounding * pixels.scale);
 	}
@@ -125,6 +135,7 @@ namespace Reverie
 
 	void DrawList::AddRect(const Rect& _rect, Color _color, float _rounding, float _thickness)
 	{
+		_color = Fade(_color);
 		if (_color.A() == 0 || _thickness <= 0.0f || IsClipped(_rect))
 			return;
 
@@ -163,6 +174,8 @@ namespace Reverie
 
 	void DrawList::AddRectGradient(const Rect& _rect, Color _from, Color _to, Direction _direction)
 	{
+		_from = Fade(_from);
+		_to = Fade(_to);
 		if ((_from.A() == 0 && _to.A() == 0) || IsClipped(_rect))
 			return;
 
@@ -231,6 +244,7 @@ namespace Reverie
 
 	void DrawList::AddPolyline(std::span<const Vec2> _points, Color _color, float _thickness, bool _closed)
 	{
+		_color = Fade(_color);
 		if (_color.A() == 0 || _thickness <= 0.0f || !BuildPath(_points, _closed))
 			return;
 
@@ -257,6 +271,7 @@ namespace Reverie
 
 	void DrawList::AddConvexFilled(std::span<const Vec2> _points, Color _color)
 	{
+		_color = Fade(_color);
 		if (_color.A() == 0 || _points.size() < 3 || !BuildPath(_points, true) || outline.size() < 3)
 			return;
 
@@ -286,6 +301,7 @@ namespace Reverie
 	void DrawList::AddImage(TextureId _texture, const Rect& _rect, const Rect& _uv, Color _tint)
 	{
 		RV_ASSERT(_texture != InvalidTexture);
+		_tint = Fade(_tint);
 		if (_texture == InvalidTexture || _tint.A() == 0 || IsClipped(_rect))
 			return;
 
@@ -294,6 +310,7 @@ namespace Reverie
 
 	void DrawList::AddText(Font& _font, Vec2 _topLeft, Color _color, std::string_view _text)
 	{
+		_color = Fade(_color);
 		if (_color.A() == 0)
 			return;
 
@@ -340,6 +357,7 @@ namespace Reverie
 
 	void DrawList::AddTextOnPlane(Font& _font, Vec2 _topLeft, Vec2 _axisX, Vec2 _axisY, Color _color, std::string_view _line)
 	{
+		_color = Fade(_color);
 		if (_color.A() == 0 || clipStack.back().IsEmpty())
 			return;
 

@@ -53,7 +53,7 @@ namespace Reverie
 	ButtonState Context::ControlBehavior(WidgetId _id, const Rect& _rect, const ControlDesc& _desc)
 	{
 		ButtonState state = ButtonBehavior(_id, _rect);
-		if (!navigation || (currentWindow != InvalidWidgetId && windows.at(currentWindow).behindTab))
+		if (disabled || !navigation || (currentWindow != InvalidWidgetId && windows.at(currentWindow).behindTab))
 			return state;
 
 		FocusEntry& entry = focusOrder.emplace_back(MakeFocusEntry(_id));
@@ -84,6 +84,12 @@ namespace Reverie
 		RV_ASSERT(inFrame && _id != InvalidWidgetId);
 		if (currentWindow != InvalidWidgetId && windows.at(currentWindow).behindTab)
 			return false;    // 보이지 않는 칸에 글자가 들어가면 안 된다
+		if (disabled)
+		{
+			if (focusId == _id)
+				SetFocus(InvalidWidgetId);    // 치는 동안 고칠 수 없게 됐다
+			return false;
+		}
 		focusOrder.emplace_back(MakeFocusEntry(_id)).text = true;
 		if (focusId != _id)
 			return false;
@@ -121,7 +127,7 @@ namespace Reverie
 
 	std::optional<KeyModifiers> Context::TakeKey(WidgetId _id, Key _key)
 	{
-		if (!navigation || focusId != _id || editing || wasEditing || input.keyboard.empty() || input.IsDown(MouseButton::Left))
+		if (disabled || !navigation || focusId != _id || editing || wasEditing || input.keyboard.empty() || input.IsDown(MouseButton::Left))
 			return std::nullopt;
 		if (!popups.empty() && popups.back().id != currentWindow)
 			return std::nullopt;    // 키는 맨 위의 팝업이 쓴다
@@ -145,7 +151,7 @@ namespace Reverie
 	{
 		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서 부른다");
 		const bool isBehind = !popups.empty() || (currentWindow != InvalidWidgetId && currentWindow != activeWindow);
-		if (_shortcut.IsEmpty() || (isBehind && !IsInTopModal()))
+		if (disabled || _shortcut.IsEmpty() || (isBehind && !IsInTopModal()))
 			return false;
 
 		const auto matches = [&](const KeyboardEvent& _event)

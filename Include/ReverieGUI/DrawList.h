@@ -67,6 +67,10 @@ namespace Reverie
 		// 직접 그리는 것을 화면 픽셀에 맞출 때 쓴다
 		[[nodiscard]] const PixelGrid& GetPixelGrid() const { return pixels; }
 
+		// 이 뒤로 그리는 모든 것의 불투명도에 곱한다. Reset하면 1이다. DisabledScope가 쓴다.
+		void SetOpacity(float _opacity) { opacity = _opacity; }
+		[[nodiscard]] float GetOpacity() const { return opacity; }
+
 		// 도형. 테두리 두께는 사각형 안쪽으로 들어가고 화면에서 정수 픽셀이 된다.
 		void AddRectFilled(const Rect& _rect, Color _color, float _rounding = 0.0f);
 		void AddRect(const Rect& _rect, Color _color, float _rounding = 0.0f, float _thickness = 1.0f);
@@ -95,7 +99,8 @@ namespace Reverie
 		[[nodiscard]] bool                         IsEmpty() const { return indices.empty(); }
 
 	private:
-		[[nodiscard]] bool IsClipped(const Rect& _rect) const { return _rect.Intersect(clipStack.back()).IsEmpty(); }
+		[[nodiscard]] bool  IsClipped(const Rect& _rect) const { return _rect.Intersect(clipStack.back()).IsEmpty(); }
+		[[nodiscard]] Color Fade(Color _color) const;    // opacity를 곱한다. 색을 받는 함수가 맨 먼저 한 번만 부른다
 
 		// 여기부터 받는 좌표는 모두 화면 픽셀이다. BuildPath만 단위를 바꾸는 일까지 한다.
 		// 배칭 규칙은 여기에만 있다. 텍스처나 클립이 바뀔 때만 명령을 새로 만든다.
@@ -107,6 +112,7 @@ namespace Reverie
 
 		WhitePixel               white;
 		PixelGrid                pixels;
+		float                    opacity = 1.0f;
 		std::vector<Vertex>      vertices;
 		std::vector<Index>       indices;
 		std::vector<DrawCommand> commands;

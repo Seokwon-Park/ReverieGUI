@@ -369,6 +369,18 @@ namespace Reverie
 		return &context.GetTheme();
 	}
 
+	DisabledScope::DisabledScope(Context& _context, bool _disabled)
+		: context(_context)
+		, before(_context.IsDisabled())
+	{
+		context.SetDisabled(before || _disabled);
+	}
+
+	DisabledScope::~DisabledScope()
+	{
+		context.SetDisabled(before);
+	}
+
 	ScrollScope::ScrollScope(Context& _context, std::string_view _name, const ScrollDesc& _desc)
 		: context(_context)
 		, id(_context.GetId(_name))
@@ -457,8 +469,7 @@ namespace Reverie
 		}
 		if (maxOffset > 0.0f)
 		{
-			const ButtonState state = context.ButtonBehavior(barId);
-			(void)state;    // 색은 AddScrollbar가 정한다
+			(void)context.UpdateButton(barId, context.GetLayoutRect(barId).value_or(LayoutRect{}).visible, false);    // 색은 AddScrollbar가 정한다
 			if (const std::optional<double> ratio = DragHandle(context, barId, Direction::Column, handleLength, std::clamp(offset / maxOffset, 0.0f, 1.0f)))
 				offset = static_cast<float>(*ratio * maxOffset);
 			ApplyMouse(*last);
@@ -654,14 +665,16 @@ namespace Reverie
 			addGroove(ratio, theme.accent);
 			{
 				const BoxScope slot(_context, { .width = Size::Fixed(handleSlot), .alignX = Align::Center });
-				_context.SetBoxDrawing([trackHeight, left = theme.accent, right = GetFieldColor(theme, state)](DrawList& _draw, const Rect& _rect)
+				const float gap = _context.IsDisabled() ? theme.sliderHandleWidth * 0.5f : 0.0f;    // 반투명한 손잡이에 홈이 비치지 않게 비운다
+				_context.SetBoxDrawing([trackHeight, gap, left = theme.accent, right = GetFieldColor(theme, state)](DrawList& _draw, const Rect& _rect)
 				{
 					// 양쪽 홈을 손잡이 밑까지 잇는다
 					const float thickness = _draw.GetPixelGrid().SnapLength(trackHeight);
 					const float y = _draw.GetPixelGrid().Snap(_rect.y + (_rect.h - thickness) * 0.5f);
 					const float half = _draw.GetPixelGrid().SnapDown(_rect.w * 0.5f);
-					_draw.AddRectFilled({ _rect.x, y, half, thickness }, left);
-					_draw.AddRectFilled({ _rect.x + half, y, _rect.w - half, thickness }, right);
+					const float hidden = _draw.GetPixelGrid().SnapDown(gap);
+					_draw.AddRectFilled({ _rect.x, y, half - hidden, thickness }, left);
+					_draw.AddRectFilled({ _rect.x + half + hidden, y, _rect.w - half - hidden, thickness }, right);
 				});
 				const Color color = state.held || state.hovered ? theme.text : theme.textDim;
 				const BoxScope handle(_context, { .width = Size::Fixed(theme.sliderHandleWidth), .height = Size::Fixed(theme.sliderHandleHeight), .style = { .background = color, .rounding = theme.rounding } });

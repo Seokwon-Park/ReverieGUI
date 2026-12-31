@@ -24,6 +24,8 @@ namespace Reverie
 	bool Context::IsDropHovered(WidgetId _id, std::type_index _type)
 	{
 		RV_ASSERT(inFrame && _id != InvalidWidgetId);
+		if (disabled)
+			return false;
 		dropTargets.push_back({ _id, currentWindow, _type });
 		return dropId == _id && _type == drag.value.type();
 	}

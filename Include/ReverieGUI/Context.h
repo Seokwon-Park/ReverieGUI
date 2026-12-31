@@ -295,6 +295,10 @@ namespace Reverie
 		void OpenModal(WidgetId _id);
 		[[nodiscard]] bool IsModalOpen() const { return CountModals() > 0; }
 
+		// 지금 DisabledScope 안이다. 그 안에서는 위젯 동작, 키, 단축키, 우클릭, 놓기가 모두 아무 일도 없다고 답하므로
+		// 새 위젯을 만들 때 따로 확인하지 않아도 된다. 입력을 직접 읽는 위젯만 확인한다.
+		[[nodiscard]] bool IsDisabled() const { return disabled; }
+
 		// 레이아웃에 놓인 위젯 안에서 오른쪽 버튼을 누르고 뗐다. 우클릭 메뉴를 열 때 쓴다.
 		[[nodiscard]] bool IsRightClicked(WidgetId _id) const;
 
@@ -325,7 +329,7 @@ namespace Reverie
 
 		// 상태 조회
 		[[nodiscard]] const InputState& GetInput() const { return input; }
-		[[nodiscard]] WidgetId      GetHoveredId() const { return hoveredId; }   // 지금 누르면 눌리는 위젯. 겹쳐 있으면 맨 위의 것 하나다
+		[[nodiscard]] WidgetId      GetHoveredId() const { return hoveredId; }   // 마우스 아래의 위젯. 겹쳐 있으면 맨 위의 것 하나다. 누를 수 없게 한 것도 나온다
 		[[nodiscard]] WidgetId      GetActiveId() const { return activeId; }   // 누르고 있는 위젯. 뗀 프레임까지 유지된다
 		[[nodiscard]] bool          IsInFrame() const { return inFrame; }
 		[[nodiscard]] std::uint64_t GetFrameCount() const { return frameCount; }   // 지금까지 시작한 프레임 수
@@ -334,6 +338,7 @@ namespace Reverie
 		[[nodiscard]] Rect          GetDisplayRect() const { return { 0.0f, 0.0f, displaySize.x, displaySize.y }; }
 
 	private:
+		friend class DisabledScope;
 		friend class ScrollScope;    // 휠을 쓰고 안쪽 위젯의 포커스를 살핀다
 		friend class WindowScope;    // 창을 옮기고 크기를 바꾼다
 		friend class PopupScope;
@@ -452,9 +457,14 @@ namespace Reverie
 			WidgetId                    window = InvalidWidgetId;
 			DrawList*                   drawList = nullptr;
 			int                         treeDepth = 0;
+			bool                        disabled = false;
 		};
 
-		WindowState& BeginLayer(WidgetId _id);
+		[[nodiscard]] ButtonState UpdateButton(WidgetId _id, const Rect& _rect, bool _disabled);    // DisabledScope 안에서도 움직여야 하는 스크롤바는 이것을 바로 부른다
+		void                SetDisabled(bool _disabled);
+		[[nodiscard]] float GetOpacity() const { return disabled ? theme.disabledOpacity : 1.0f; }
+
+		WindowState& BeginLayer(WidgetId _id);    // 층은 누를 수 있는 상태로 시작한다
 		void         EndLayer();
 		WindowState& BeginWindow(WidgetId _id, const Rect& _initialRect);
 		void         OrderWindow(WidgetId _id);    // 떠 있는 창은 맨 앞으로, 붙은 창은 맨 뒤로 옮긴다
@@ -496,7 +506,7 @@ namespace Reverie
 		[[nodiscard]] const FocusEntry* FindFocusToward(const FocusEntry& _from, Key _key) const;
 		[[nodiscard]] std::optional<LayoutRect> GetFocusRect(const FocusEntry& _entry) const;
 		[[nodiscard]] FocusEntry MakeFocusEntry(WidgetId _id) const;
-		[[nodiscard]] bool HasFocusArrived(WidgetId _id) const { return arrivedId == _id && arrivedFrame == frameCount; }
+		[[nodiscard]] bool HasFocusArrived(WidgetId _id) const { return !disabled && arrivedId == _id && arrivedFrame == frameCount; }
 		void UpdateDropTarget();
 		void BeginWindowMove(WidgetId _id, const Rect& _grab);    // _grab은 누른 제목 줄이나 탭
 		void UpdateWindowMove();
@@ -616,6 +626,7 @@ namespace Reverie
 		Rect                                      windowGrab;                          // 끌기 시작할 때의 위치
 		MouseCursor                               mouseCursor = MouseCursor::Arrow;
 
+		bool        disabled = false;           // 지금 DisabledScope 안이다
 		WidgetId    lastWidgetId = InvalidWidgetId;
 		float       hoveredTime = 0.0f;         // hoveredId가 바뀌거나 무언가 누른 뒤로 지난 시간
 		bool        tooltipShown = false;

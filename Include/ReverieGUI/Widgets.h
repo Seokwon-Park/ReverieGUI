@@ -60,6 +60,30 @@ namespace Reverie
 		Theme    before;
 	};
 
+	// 범위 안의 위젯을 흐리게 그리고 누르거나 고칠 수 없게 한다. _disabled가 false면 아무것도 바꾸지 않으므로 조건을 바로 준다.
+	//   {
+	//       DisabledScope disabled(context, name.empty());
+	//       if (Button(context, "만들기")) { ... }
+	//       Tooltip(context, "이름을 먼저 정한다");      // 설명은 그대로 뜬다
+	//   }
+	// Tab과 방향키가 지나치고, 단축키와 ModalButton의 Enter, Escape도 받지 않는다. 누르거나 치던 중이었으면 거기서 끝난다.
+	// 바깥이 막혀 있으면 안에서 false를 줘도 풀리지 않는다.
+	// 스크롤은 된다. 안에 만든 창의 제목 줄과 모달 창도 평소처럼 쓸 수 있고, 떠 있던 팝업은 닫힌다.
+	// IsRightClicked와 DropTarget은 이 범위 안에서 불러야 막힌다.
+	class DisabledScope
+	{
+	public:
+		explicit DisabledScope(Context& _context, bool _disabled = true);
+		~DisabledScope();
+
+		DisabledScope(const DisabledScope&) = delete;
+		DisabledScope& operator=(const DisabledScope&) = delete;
+
+	private:
+		Context& context;
+		bool     before;
+	};
+
 	// 스크롤해도 위에 남는 한 줄. 내용과 폭이 같아서 스크롤바가 생겨도 칸이 어긋나지 않는다
 	struct ScrollHeader
 	{
