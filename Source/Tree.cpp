@@ -56,6 +56,7 @@ namespace Reverie
 			context.MoveFocus({ parent });
 			context.arrivedId = parent;
 			context.arrivedFrame = context.frameCount + 1;
+			context.arrivedModifiers = {};
 		}
 
 		{

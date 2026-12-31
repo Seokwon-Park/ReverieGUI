@@ -20,6 +20,7 @@
 #include "ReverieGUI/Modal.h"
 #include "ReverieGUI/ColorEdit.h"
 #include "ReverieGUI/ListRows.h"
+#include "ReverieGUI/Selection.h"
 #include "ReverieGUI/Tree.h"
 #include "ReverieGUI/Table.h"
 #include "ReverieGUI/Tabs.h"

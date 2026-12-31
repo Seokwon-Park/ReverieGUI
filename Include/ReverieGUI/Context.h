@@ -189,6 +189,9 @@ namespace Reverie
 		// Ctrl이나 Alt와 함께 누른 것은 값이 없다. ControlBehavior나 FocusBehavior 뒤에 부른다.
 		[[nodiscard]] std::optional<KeyModifiers> TakeKey(WidgetId _id, Key _key);
 
+		// 이번 프레임의 클릭이나, 방향키로 줄을 고른 것과 함께 누른 키. 위젯이 눌렸다고 답한 프레임에만 뜻이 있다.
+		[[nodiscard]] KeyModifiers GetClickModifiers() const;
+
 		// 단축키. 이번 프레임에 눌렀으면 true이고, 같은 키를 다음에 묻는 쪽은 false를 받는다. 매 프레임 부른다.
 		// WindowScope 안에서 부르면 그 창이 활성일 때만 받고, 밖에서 부르면 언제나 받는다.
 		// 팝업이 떠 있거나, 글자를 치는 중에 편집에 쓰는 키면 false다. 그래서 편집하는 중에도 Ctrl+S는 받지만 Delete는 받지 않는다.
@@ -495,7 +498,7 @@ namespace Reverie
 		void StepMenu(bool _backward);                 // 메뉴 바의 옆 메뉴를 연다
 		void EnterMenuBar();
 		void LeaveMenuBar();
-		void MoveFocusByKey(Key _key);
+		void MoveFocusByKey(Key _key, KeyModifiers _modifiers);
 		void FocusPopup(WidgetId _id);                 // 키보드로 연 팝업. 닫히면 지금 포커스로 돌아온다
 		void UpdatePopupFocus();
 		void UpdateWindowFocus();
@@ -556,6 +559,7 @@ namespace Reverie
 		bool                        focusVisible = false;   // 키보드로 옮겼다. 마우스로 누르면 꺼진다
 		WidgetId                    arrivedId = InvalidWidgetId;    // 방향키로 막 옮겨 간 위젯과, 그것을 알릴 프레임
 		std::uint64_t               arrivedFrame = 0;
+		KeyModifiers                arrivedModifiers;
 		Rect                        lostRect;               // 포커스가 있던 위젯이 사라졌을 때 가까운 것을 찾는다
 		FocusEntry                  lostEntry;
 		RowPlace                    nextFocusRow;           // 다음 프레임에 포커스를 받을 줄. 아직 만들지 않은 줄일 수 있어서 위젯 대신 번호로 정한다

@@ -34,12 +34,6 @@ namespace Reverie
 		Vec3 ToVector(const Region& _region) { return { static_cast<float>(_region[0]), static_cast<float>(_region[1]), static_cast<float>(_region[2]) }; }
 		int ToSide(float _value) { return _value > PieceEdge ? 1 : _value < -PieceEdge ? -1 : 0; }
 
-		Color Mix(Color _from, Color _to, float _amount)
-		{
-			const auto channel = [&](std::uint8_t _a, std::uint8_t _b) { return static_cast<std::uint8_t>(static_cast<float>(_a) + (static_cast<float>(_b) - static_cast<float>(_a)) * _amount); };
-			return Color::FromBytes(channel(_from.R(), _to.R()), channel(_from.G(), _to.G()), channel(_from.B(), _to.B()), _from.A());
-		}
-
 		struct Face
 		{
 			int  axis = 0;

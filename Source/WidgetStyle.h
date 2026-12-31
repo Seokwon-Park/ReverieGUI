@@ -7,6 +7,13 @@
 // 위젯의 .cpp들이 함께 쓰는 모양 규칙. 라이브러리 안에서만 쓴다.
 namespace Reverie
 {
+	// 불투명도는 _from을 따른다
+	inline Color Mix(Color _from, Color _to, float _amount)
+	{
+		const auto channel = [&](std::uint8_t _a, std::uint8_t _b) { return static_cast<std::uint8_t>(static_cast<float>(_a) + (static_cast<float>(_b) - static_cast<float>(_a)) * _amount); };
+		return Color::FromBytes(channel(_from.R(), _to.R()), channel(_from.G(), _to.G()), channel(_from.B(), _to.B()), _from.A());
+	}
+
 	// 누른 채 밖으로 나가면 떼도 클릭이 아니므로 눌린 색을 풀어 알려 준다
 	inline Color GetButtonColor(const Theme& _theme, const ButtonState& _state)
 	{

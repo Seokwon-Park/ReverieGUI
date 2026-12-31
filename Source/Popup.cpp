@@ -132,7 +132,8 @@ namespace Reverie
 		const WidgetId id = _context.GetId(_label);
 		const ButtonState state = _context.ControlBehavior(id, { .row = true, .selected = _selected });
 
-		const Color background = state.hovered || state.held || state.focused ? theme.rowHovered : _selected ? theme.selection : Transparent;
+		const bool isLit = state.hovered || state.held || state.focused;
+		const Color background = _selected ? (isLit ? Mix(theme.selection, theme.text, 0.15f) : theme.selection) : isLit ? theme.rowHovered : Transparent;    // 마우스가 위에 있어도 고른 줄인지 보인다
 		const BoxScope row(_context,
 		{
 			.width = Size::Grow(),

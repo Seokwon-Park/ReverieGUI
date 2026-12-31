@@ -240,6 +240,7 @@ namespace
 	{
 		std::string name;
 		int         parent = -1;    // 없으면 맨 바깥이다
+		bool        selected = false;
 		bool        visible = true;
 		float       position[3] = {};
 	};
@@ -265,8 +266,8 @@ namespace
 		std::string memo;
 		std::vector<std::string> log;
 
-		std::vector<SceneItem> scene = { { "방" }, { "책상", 0 }, { "램프", 1 }, { "컵", 1 }, { "창문", 0 }, { "마당" }, { "나무", 5 } };
-		int selected = 2;
+		std::vector<SceneItem> scene = { { "방" }, { "책상", 0 }, { "램프", 1, true }, { "컵", 1 }, { "창문", 0 }, { "마당" }, { "나무", 5 } };
+		int selected = 2;                          // 마지막으로 누른 항목. 속성에 보이고, Shift로 고를 때 여기부터 고른다
 		int sceneTab = 0;
 
 		Reverie::Theme theme;
@@ -293,8 +294,16 @@ namespace
 		return _index == _ancestor;
 	}
 
-	// _parent의 자식을 모두 그린다. 펼친 자식 안에서는 다시 자신을 부른다. 끌어서 놓은 것이 있으면 _move에 적는다.
-	void DrawSceneTree(Reverie::Context& _context, DemoState& _state, int _parent, std::optional<SceneMove>& _move)
+	// 이번 프레임에 그린 줄과 일어난 일
+	struct SceneTree
+	{
+		std::vector<int>         rows;            // 위에서부터 보이는 항목. 접힌 것은 없다
+		int                      clicked = -1;    // rows의 번호
+		std::optional<SceneMove> move;            // 끌어서 놓은 것
+	};
+
+	// _parent의 자식을 모두 그린다. 펼친 자식 안에서는 다시 자신을 부른다.
+	void DrawSceneTree(Reverie::Context& _context, DemoState& _state, int _parent, SceneTree& _tree)
 	{
 		using namespace Reverie;
 
@@ -306,23 +315,24 @@ namespace
 			// 이름은 겹칠 수 있고 바뀌기도 하므로 번호를 ID로 쓴다
 			const std::string label = _state.scene[static_cast<std::size_t>(i)].name + "###" + std::to_string(i);
 			const bool leaf = std::ranges::find(_state.scene, i, &SceneItem::parent) == _state.scene.end();
-			const TreeScope node(_context, label, { .selected = i == _state.selected, .leaf = leaf, .defaultOpen = true });
+			const TreeScope node(_context, label, { .selected = _state.scene[static_cast<std::size_t>(i)].selected, .leaf = leaf, .defaultOpen = true });
 			DragSource(_context, SceneDrag{ i }, label);
 
 			// 자기 자식 아래로는 들어갈 수 없다. 이미 이 줄의 자식이면 옮길 것이 없다.
 			const auto accepts = [&](const SceneDrag& _drag) { return !IsInside(_state.scene, i, _drag.index) && _state.scene[static_cast<std::size_t>(_drag.index)].parent != i; };
 			if (const auto dropped = DropTarget<SceneDrag>(_context, accepts))
 			{
-				_move = { dropped->index, i };
+				_tree.move = { dropped->index, i };
 				_context.SetExpanded(node.GetId(), true);    // 접힌 줄에 놓아도 어디로 갔는지 보인다
 			}
 
 			if (node.IsClicked())
-				_state.selected = i;
+				_tree.clicked = static_cast<int>(_tree.rows.size());
+			_tree.rows.push_back(i);
 			if (node.IsDoubleClicked() && !leaf)
 				_context.SetExpanded(node.GetId(), !_context.IsExpanded(node.GetId(), true));
 			if (node)
-				DrawSceneTree(_context, _state, i, _move);
+				DrawSceneTree(_context, _state, i, _tree);
 		}
 	}
 
@@ -341,14 +351,30 @@ namespace
 			const ScrollScope list(_context, "Tree", { .padding = Padding::All(1), .style = { .background = theme.field, .border = theme.border, .rounding = theme.rounding } });
 
 			// 줄이 없는 빈 곳에 놓으면 맨 바깥으로 나온다. 줄보다 먼저 불러야 줄이 위에 있다.
-			std::optional<SceneMove> move;
+			SceneTree tree;
 			const auto isChild = [&](const SceneDrag& _drag) { return _state.scene[static_cast<std::size_t>(_drag.index)].parent >= 0; };
 			if (const auto dropped = DropTarget<SceneDrag>(_context, listId, isChild))
-				move = { dropped->index, -1 };
-			DrawSceneTree(_context, _state, -1, move);
+				tree.move = { dropped->index, -1 };
+			DrawSceneTree(_context, _state, -1, tree);
+
+			// Ctrl과 Shift로 여러 줄을 고른다. 접혀서 보이지 않는 항목은 어느 범위에도 들지 않는다
+			if (tree.clicked >= 0)
+			{
+				const auto anchor = std::ranges::find(tree.rows, _state.selected);
+				const int anchorRow = anchor != tree.rows.end() ? static_cast<int>(anchor - tree.rows.begin()) : -1;
+				const int clicked = tree.rows[static_cast<std::size_t>(tree.clicked)];
+				const SelectionChange change = GetSelectionChange(_context, tree.clicked, _state.scene[static_cast<std::size_t>(clicked)].selected, anchorRow);
+				for (int i = 0; i < static_cast<int>(_state.scene.size()); ++i)
+				{
+					const auto row = std::ranges::find(tree.rows, i);
+					SceneItem& item = _state.scene[static_cast<std::size_t>(i)];
+					item.selected = change.Contains(row != tree.rows.end() ? static_cast<int>(row - tree.rows.begin()) : -1, item.selected);
+				}
+				_state.selected = tree.rows[static_cast<std::size_t>(change.anchor)];
+			}
 
 			// 그리는 중에 부모를 바꾸면 한 항목이 두 번 그려지거나 빠질 수 있어서 다 그린 뒤에 옮긴다
-			if (move)
+			if (const std::optional<SceneMove>& move = tree.move)
 			{
 				SceneItem& item = _state.scene[static_cast<std::size_t>(move->index)];
 				item.parent = move->parent;

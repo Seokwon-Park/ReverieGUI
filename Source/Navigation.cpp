@@ -67,6 +67,7 @@ namespace Reverie
 			MoveFocus({ _id });
 			arrivedId = _id;
 			arrivedFrame = frameCount;
+			arrivedModifiers = {};
 		}
 		if (focusId != _id)
 			return state;
@@ -145,6 +146,13 @@ namespace Reverie
 		focusVisible = true;
 		keyTaken = true;
 		return modifiers;
+	}
+
+	KeyModifiers Context::GetClickModifiers() const
+	{
+		if (input.IsReleased(MouseButton::Left))
+			return input.mouseModifiers;
+		return arrivedFrame == frameCount ? arrivedModifiers : KeyModifiers{};
 	}
 
 	bool Context::TakeShortcut(const Shortcut& _shortcut, bool _repeats)
@@ -440,14 +448,14 @@ namespace Reverie
 		if (editing || wasEditing || key == Key::Enter || key == Key::Space)
 			return;
 		if (key != Key::Escape)
-			MoveFocusByKey(key);
+			MoveFocusByKey(key, modifiers);
 		else if (onMenuBar)
 			LeaveMenuBar();
 		else
 			focusVisible = false;
 	}
 
-	void Context::MoveFocusByKey(Key _key)
+	void Context::MoveFocusByKey(Key _key, KeyModifiers _modifiers)
 	{
 		const FocusEntry* current = FindFocusEntry(focusId);
 		const WidgetId popup = !popups.empty() ? popups.back().id : InvalidWidgetId;
@@ -497,6 +505,7 @@ namespace Reverie
 		{
 			arrivedId = target->id;
 			arrivedFrame = frameCount + 1;
+			arrivedModifiers = _modifiers;
 		}
 	}
 
