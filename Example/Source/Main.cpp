@@ -256,6 +256,7 @@ namespace
 		bool  lightTheme = false;
 		bool  showLog = true;
 		bool  showStyle = false;
+		bool  showDebug = false;
 		bool  followLog = true;
 		int   count = 0;
 		int   lampColor = 0;
@@ -463,6 +464,8 @@ namespace
 					_state.showLog = !_state.showLog;
 				if (MenuItem(_context, "스타일", { .checked = _state.showStyle }))
 					_state.showStyle = !_state.showStyle;
+				if (MenuItem(_context, "디버그", { .checked = _state.showDebug }))
+					_state.showDebug = !_state.showDebug;
 			}
 			if (const MenuScope themes(_context, "테마"); themes)
 			{
@@ -588,6 +591,8 @@ namespace
 		DrawScene(_context, _state);
 		if (_state.showStyle)
 			DrawStyle(_context, _state);
+		if (_state.showDebug)
+			DebugWindow(_context, { .title = "디버그", .rect = { 480, 50, 420, 480 }, .open = &_state.showDebug });
 
 		if (_state.showLog)
 		{

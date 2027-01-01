@@ -77,6 +77,10 @@ namespace Reverie
 
 		[[nodiscard]] std::size_t              GetDepth() const { return openStack.size(); }   // 1이면 뿌리만 열려 있다
 		[[nodiscard]] const std::vector<Node>& GetNodes() const { return nodes; }
+		[[nodiscard]] std::string_view GetText(const Node& _node) const
+		{
+			return std::string_view(textBuffer).substr(_node.textBegin, _node.textLength);
+		}
 
 	private:
 		int  Append(Node&& _node);
@@ -86,11 +90,6 @@ namespace Reverie
 		void WrapPass();
 		void PositionPass();
 		void DrawNode(int _index, DrawList& _drawList);
-
-		[[nodiscard]] std::string_view GetText(const Node& _node) const
-		{
-			return std::string_view(textBuffer).substr(_node.textBegin, _node.textLength);
-		}
 
 		[[nodiscard]] BoxDesc ToPixels(const BoxDesc& _desc) const;
 

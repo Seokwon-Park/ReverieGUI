@@ -9,6 +9,7 @@
 
 #include "DockTree.h"
 #include "FontAtlas.h"
+#include "Inspector.h"
 #include "LayoutTree.h"
 #include "Navigation.h"
 #include "TextEditor.h"
@@ -356,6 +357,8 @@ namespace Reverie
 		// 누르고 있는 위젯이 화면에서 사라졌을 때도 푼다.
 		UpdateFocus();
 		DrawFocusMark();
+		if (inspector != nullptr)
+			DrawInspectedMark();
 		const bool stays = nextHoveredId == hoveredId && std::ranges::find(input.mouseDown, true) == input.mouseDown.end();
 		hoveredTime = stays ? hoveredTime + deltaTime : 0.0f;
 		hoveredId = nextHoveredId;
@@ -428,6 +431,24 @@ namespace Reverie
 		if (guided)
 			addList(drawData, dockGuideList);
 
+		if (inspector != nullptr)
+		{
+			addList(drawData, inspector->markList);
+			inspector->drawCalls = 0;
+			inspector->vertices = 0;
+			const auto count = [this](const DrawData& _data)
+			{
+				inspector->vertices += _data.totalVertices;
+				for (const DrawList* list : _data.lists)
+					inspector->drawCalls += static_cast<std::uint32_t>(list->GetCommands().size());
+			};
+			count(drawData);
+			for (const DetachedWindow& detached : detachedWindows)
+				count(detached.drawData);
+			inspector->frameTime = inspector->frameTime > 0.0f ? inspector->frameTime + (deltaTime - inspector->frameTime) * 0.05f : deltaTime;
+			inspector->EndFrame();
+		}
+
 		if (const auto active = windows.find(activeWindow); active != windows.end() && active->second.lastFrame != frameCount)
 			activeWindow = InvalidWidgetId;    // 닫혔다
 
@@ -464,6 +485,8 @@ namespace Reverie
 		RV_ASSERT(inFrame && "BeginFrame과 EndFrame 사이에서만 위젯을 부를 수 있다");
 		RV_ASSERT(_id != InvalidWidgetId);
 		lastWidgetId = _id;
+		if (inspector != nullptr)
+			inspector->AddWidget(_id, _disabled);
 
 		const bool pressed = input.IsPressed(MouseButton::Left);
 		const bool down = input.IsDown(MouseButton::Left);
@@ -550,6 +573,9 @@ namespace Reverie
 			[[maybe_unused]] const bool added = nextLayoutRects.emplace(node.id, node.result).second;
 			RV_ASSERT(added && "ID가 같은 위젯이 두 개 있다. 라벨에 ##을 붙이거나 PushId로 구별한다");
 		}
+		// 디버그 창 자신과, 저절로 떴다가 사라지는 것은 적지 않는다
+		if (inspector != nullptr && !hidden && (currentWindow == InvalidWidgetId || (currentWindow != inspector->window && currentWindow != TooltipId && currentWindow != DragLabelId)))
+			inspector->AddLayout(currentWindow, *layout, pixels.scale);
 		PopId();
 		inLayout = false;
 	}
@@ -653,7 +679,7 @@ namespace Reverie
 	{
 		if (!input.mouseInside)
 			return {};
-		if (mouseIgnored)
+		if (mouseIgnored || IsPicking())
 			return { .blocked = true };
 		for (auto popup = popups.rbegin(); popup != popups.rend(); ++popup)
 		{
@@ -690,13 +716,19 @@ namespace Reverie
 
 	bool Context::IsOnUI(Vec2 _position) const
 	{
-		if (!popups.empty() || FindWindowAt(_position, inFrame ? frameCount - 1 : frameCount) != InvalidWidgetId)
+		if (!popups.empty() || IsPicking() || FindWindowAt(_position, inFrame ? frameCount - 1 : frameCount) != InvalidWidgetId)
 			return true;
 		return hoveredId != InvalidWidgetId && _position == input.mousePosition;    // 창 밖에 바로 놓은 위젯
 	}
 
 	void Context::UpdateMouseTarget()
 	{
+		if (UpdatePicking())
+		{
+			mouseTarget = { .blocked = true };    // 골라도 떠 있는 팝업은 닫히지 않고, 눌린 위젯도 없다
+			return;
+		}
+
 		// Esc는 맨 위의 팝업을 닫는 데 쓰고 뒤의 위젯에는 전하지 않는다. 팝업 안에서 편집하는 중이면 편집부터 끝낸다.
 		// 모달 창은 ModalButton이 받는다.
 		if (!popups.empty() && !popups.back().modal && !input.keyboard.empty())

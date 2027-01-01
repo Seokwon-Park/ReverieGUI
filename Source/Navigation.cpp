@@ -183,7 +183,7 @@ namespace Reverie
 		if (WantsTextInput() || IsModalOpen())
 			return true;
 		if (_key == Key::Escape)
-			return !popups.empty() || activeId != InvalidWidgetId || focusVisible;
+			return !popups.empty() || activeId != InvalidWidgetId || focusVisible || IsPicking();
 		if (!navigation || !IsNavigationKey(_key) || _modifiers.alt)
 			return false;
 		if (_modifiers.ctrl)

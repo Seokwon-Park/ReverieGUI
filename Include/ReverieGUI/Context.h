@@ -29,6 +29,8 @@ namespace Reverie
 	class ScrollScope;
 	class TextEditor;
 	class DockTree;
+	class Inspector;
+	struct DebugWindowDesc;
 	struct DockNode;
 	struct MenuItemDesc;
 	struct TabsDesc;
@@ -150,7 +152,13 @@ namespace Reverie
 		[[nodiscard]] std::span<const DetachedWindow> GetDetachedWindows() const;
 
 		// 위젯 ID. 같은 라벨을 여러 번 쓸 때 PushId로 구별한다.
-		[[nodiscard]] WidgetId GetId(std::string_view _label) const { return HashId(GetIdPart(_label), idStack.back()); }
+		[[nodiscard]] WidgetId GetId(std::string_view _label) const
+		{
+			const WidgetId id = HashId(GetIdPart(_label), idStack.back());
+			if (inspector != nullptr)
+				RecordLabel(_label, id);
+			return id;
+		}
 		[[nodiscard]] WidgetId GetId(std::uint64_t _value) const { return HashId(_value, idStack.back()); }
 		void PushId(std::string_view _label) { idStack.push_back(GetId(_label)); }
 		void PushId(std::uint64_t _value) { idStack.push_back(GetId(_value)); }
@@ -330,6 +338,11 @@ namespace Reverie
 		// 라이브러리 안의 위젯만 쓴다
 		[[nodiscard]] TextEditor& GetTextEditor() { return *textEditor; }
 
+		// 디버그 창(DebugWindow.h)이 떠 있는 동안에만 뜻이 있다
+		[[nodiscard]] bool        IsPicking() const;                 // 화면에서 위젯을 고르는 중이라 다른 위젯은 마우스에 반응하지 않는다
+		[[nodiscard]] WidgetId    GetInspectedId() const;            // 디버그 창에서 고른 것. 없거나 ID가 없는 상자면 InvalidWidgetId
+		[[nodiscard]] std::string GetIdPath(WidgetId _id) const;     // ID를 만든 라벨을 바깥부터 늘어놓은 것. "창 / 구역 / 위젯"
+
 		// 상태 조회
 		[[nodiscard]] const InputState& GetInput() const { return input; }
 		[[nodiscard]] WidgetId      GetHoveredId() const { return hoveredId; }   // 마우스 아래의 위젯. 겹쳐 있으면 맨 위의 것 하나다. 누를 수 없게 한 것도 나온다
@@ -342,6 +355,7 @@ namespace Reverie
 
 	private:
 		friend class DisabledScope;
+		friend void DebugWindow(Context& _context, const DebugWindowDesc& _desc);
 		friend class ScrollScope;    // 휠을 쓰고 안쪽 위젯의 포커스를 살핀다
 		friend class WindowScope;    // 창을 옮기고 크기를 바꾼다
 		friend class PopupScope;
@@ -486,6 +500,10 @@ namespace Reverie
 		[[nodiscard]] bool        IsMenuWindow(WidgetId _id) const;  // 모달 창이 아닌 팝업
 		[[nodiscard]] bool        IsInTopModal() const { return !popups.empty() && popups.back().modal && popups.back().id == currentWindow; }
 		void CloseSubmenu();    // 지금 팝업에서 연 하위 메뉴
+
+		void RecordLabel(std::string_view _label, WidgetId _id) const;
+		[[nodiscard]] bool UpdatePicking();    // true면 이번 프레임의 마우스는 디버그 창이 고르는 데 쓴다
+		void DrawInspectedMark();
 
 		void ProcessInputQueue();
 		void UpdateClickCount();
@@ -657,6 +675,8 @@ namespace Reverie
 		DrawList  drawList;                         // 창이 아닌 것
 		DrawList* currentDrawList = &drawList;
 		DrawData  drawData;
+
+		std::unique_ptr<Inspector> inspector;       // 디버그 창이 떠 있을 때만 있다
 
 		Vec2                        desktopOrigin;      // 앱의 창 안쪽 왼쪽 위. 화면 픽셀
 		std::vector<Rect>           screens;            // 앱의 창 기준. 비어 있으면 창이 밖으로 나가지 않는다
