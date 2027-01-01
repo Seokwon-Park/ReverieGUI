@@ -19,6 +19,7 @@
 #include "ReverieGUI/Popup.h"
 #include "ReverieGUI/Modal.h"
 #include "ReverieGUI/ColorEdit.h"
+#include "ReverieGUI/ThemeEdit.h"
 #include "ReverieGUI/ListRows.h"
 #include "ReverieGUI/Selection.h"
 #include "ReverieGUI/Tree.h"

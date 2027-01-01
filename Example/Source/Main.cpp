@@ -5,7 +5,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <format>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -271,7 +270,7 @@ namespace
 		int sceneTab = 0;
 
 		Reverie::Theme theme;
-		int styleTab = 0;
+		std::string styleFilter;
 	};
 
 	Reverie::Color Mix(Reverie::Color _from, Reverie::Color _to, float _ratio)
@@ -399,90 +398,29 @@ namespace
 
 	// ---------------------------------------------------------------- 스타일 편집 창
 
-	struct ThemeColor
-	{
-		std::string_view name;
-		Reverie::Color Reverie::Theme::* value;
-	};
-
-	struct ThemeSize
-	{
-		std::string_view name;
-		float Reverie::Theme::* value;
-		float max;
-		int   decimals = 0;
-	};
-
-	// 코드로 옮기기 쉽도록 Theme의 이름을 그대로 보인다
-	#define THEME_MEMBER(name) #name, &Reverie::Theme::name
-	constexpr ThemeColor ThemeColors[] =
-	{
-		{ THEME_MEMBER(background) }, { THEME_MEMBER(panel) }, { THEME_MEMBER(border) },
-		{ THEME_MEMBER(textDim) }, { THEME_MEMBER(text) }, { THEME_MEMBER(accent) }, { THEME_MEMBER(selection) }, { THEME_MEMBER(rowHovered) },
-		{ THEME_MEMBER(control) }, { THEME_MEMBER(controlHovered) }, { THEME_MEMBER(controlHeld) },
-		{ THEME_MEMBER(field) }, { THEME_MEMBER(fieldHovered) }, { THEME_MEMBER(fieldHeld) },
-		{ THEME_MEMBER(titleBar) }, { THEME_MEMBER(titleBarActive) }, { THEME_MEMBER(header) },
-	};
-	constexpr ThemeSize ThemeSizes[] =
-	{
-		{ THEME_MEMBER(rounding), 16 }, { THEME_MEMBER(rowRounding), 16 }, { THEME_MEMBER(borderThickness), 4 },
-		{ THEME_MEMBER(paddingX), 20 }, { THEME_MEMBER(paddingY), 20 }, { THEME_MEMBER(gap), 20 }, { THEME_MEMBER(labelWidth), 240 }, { THEME_MEMBER(indent), 40 },
-		{ THEME_MEMBER(sliderTrackHeight), 24 }, { THEME_MEMBER(sliderHandleWidth), 24 }, { THEME_MEMBER(sliderHandleHeight), 32 }, { THEME_MEMBER(scrollbarWidth), 24 }, { THEME_MEMBER(splitterSize), 16 }, { THEME_MEMBER(splitterGrabSize), 16 },
-		{ THEME_MEMBER(tooltipDelay), 2, 2 }, { THEME_MEMBER(submenuDelay), 2, 2 },
-	};
-	#undef THEME_MEMBER
-
-	// _from과 다른 값만 대입하는 C++ 코드
-	std::string WriteThemeCode(const Reverie::Theme& _theme, const Reverie::Theme& _from)
-	{
-		std::string code;
-		for (const ThemeColor& item : ThemeColors)
-			if (const Reverie::Color color = _theme.*item.value; color != _from.*item.value)
-				code += std::format("theme.{} = Color::FromBytes({}, {}, {});\n", item.name, color.R(), color.G(), color.B());
-		for (const ThemeSize& item : ThemeSizes)
-			if (const float size = _theme.*item.value; size != _from.*item.value)
-				code += std::format("theme.{} = {:.{}f}f;\n", item.name, size, std::max(item.decimals, 1));
-		return code;
-	}
-
-	void EditColor(Reverie::Context& _context, std::string_view _name, Reverie::Color& _color)
-	{
-		float rgb[3] = { static_cast<float>(_color.R()) / 255.0f, static_cast<float>(_color.G()) / 255.0f, static_cast<float>(_color.B()) / 255.0f };
-		if (Reverie::ColorEdit(_context, _name, rgb))
-			_color = Reverie::Color::FromFloats(rgb[0], rgb[1], rgb[2], static_cast<float>(_color.A()) / 255.0f);
-	}
-
 	// _state.theme을 고친다. 다음 프레임부터 이 창을 포함한 모든 창에 적용된다.
 	void DrawStyle(Reverie::Context& _context, DemoState& _state)
 	{
 		using namespace Reverie;
 
-		constexpr std::array<std::string_view, 2> TabNames = { "색", "크기" };
 		const Theme preset = _state.lightTheme ? Theme::Light() : Theme::Dark();
 
 		const WindowScope window(_context, "스타일", { .rect = { 240, 60, 460, 460 }, .minSize = { 340, 200 }, .open = &_state.showStyle });
+		if (!window)
+			return;
 		{
 			const BoxScope row(_context, { .width = Size::Grow(), .gap = _context.GetTheme().gap });
-			if (Button(_context, "처음 값으로", Size::Grow()))
+			const std::string code = WriteThemeCode(_state.theme, preset);
+			const DisabledScope disabled(_context, code.empty());
+			if (Button(_context, "모두 처음 값으로", Size::Grow()))
 				_state.theme = preset;
 			if (Button(_context, "바꾼 값을 코드로 복사", Size::Grow()))
-				_context.SetClipboardText(WriteThemeCode(_state.theme, preset));
+				_context.SetClipboardText(code);
 		}
-		Tabs(_context, "Views", _state.styleTab, TabNames);
+		InputText(_context, "##Filter", _state.styleFilter, { .hint = "찾기 (예: rounding, field)" });
 
-		const ScrollScope list(_context, _state.styleTab == 0 ? "Colors" : "Sizes", { .gap = 4 });
-		ThemeScope theme(_context);
-		theme->labelWidth = 130;    // 이름이 길어서 이 목록만 넓힌다
-		if (_state.styleTab == 0)
-		{
-			for (const ThemeColor& item : ThemeColors)
-				EditColor(_context, item.name, _state.theme.*item.value);
-		}
-		else
-		{
-			for (const ThemeSize& item : ThemeSizes)
-				Slider(_context, item.name, _state.theme.*item.value, { .max = item.max, .decimals = item.decimals });
-		}
+		const ScrollScope list(_context, "Fields", { .gap = 4 });
+		ThemeEdit(_context, _state.theme, preset, { .filter = _state.styleFilter, .resetLabel = "되돌리기" });
 	}
 
 	// 처음의 창 배치. 스타일 창은 닫혀 있다가 열면 장면 창과 탭으로 겹친다.
