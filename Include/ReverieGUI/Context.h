@@ -30,6 +30,7 @@ namespace Reverie
 	class TextEditor;
 	class DockTree;
 	class Inspector;
+	struct ColorEditDesc;
 	struct DebugWindowDesc;
 	struct DockNode;
 	struct MenuItemDesc;
@@ -367,7 +368,7 @@ namespace Reverie
 		friend class MenuBarScope;
 		friend class MenuScope;
 		friend bool MenuItem(Context& _context, std::string_view _label, const MenuItemDesc& _desc);
-		friend bool ColorEdit(Context& _context, std::string_view _label, std::span<float, 3> _rgb, Size _width);
+		friend bool ColorEdit(Context& _context, std::string_view _label, std::span<float, 3> _rgb, const ColorEditDesc& _desc);
 		friend void Tooltip(Context& _context, std::string_view _text);
 		friend void DockSpace(Context& _context);
 		friend bool Tabs(Context& _context, std::string_view _label, int& _index, std::span<const std::string_view> _names, const TabsDesc& _desc);

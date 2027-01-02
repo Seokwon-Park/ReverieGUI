@@ -187,6 +187,7 @@ namespace Reverie
 		float max = std::numeric_limits<float>::max();
 		int   decimals = 2;
 		Size  width = Size::Grow();
+		bool  mixed = false;           // 이 칸이 대신하는 값들이 서로 다르다. 숫자 대신 —를 보이고, _value와 같은 값을 넣어도 바꾼 것으로 본다
 	};
 
 	// 누른 곳으로 손잡이가 온다. 손잡이를 잡았으면 움직일 때만 바뀐다.

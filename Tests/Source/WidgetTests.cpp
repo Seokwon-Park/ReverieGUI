@@ -553,6 +553,40 @@ TEST(DragFloatInput, ShakyDoubleClickDoesNotChangeValue)
 	CHECK(test.a == 1.234f && test.changes == 0);
 }
 
+TEST(DragFloatInput, MixedStartsEmptyAndTakesSameValue)
+{
+	NumberFields test;
+	test.a = 4.0f;
+	test.desc.mixed = true;
+	test.DoubleClick(150);
+	CHECK(test.context.WantsTextInput());
+	CHECK(test.a == 4.0f && test.changes == 0);
+	test.Press(Key::Enter);
+	CHECK(test.a == 4.0f && test.changes == 0);    // 아무것도 안 쳤으면 그대로다
+
+	test.Step(1.0f);
+	test.DoubleClick(150);
+	test.context.AddCharacter(U'4');
+	test.Step();
+	CHECK(test.a == 4.0f && test.changes == 1);    // 보여 주던 값과 같아도 나머지 값들이 바뀌어야 한다
+}
+
+TEST(DragFloat, MixedChangesOnlyWhenMoved)
+{
+	NumberFields test;
+	test.desc.mixed = true;
+	test.desc.max = 5.0f;
+	test.b = 5.0f;
+	test.Click(250);
+	CHECK(test.changes == 0);
+
+	test.context.AddMouseButton(MouseButton::Left, true);
+	test.Step();
+	test.context.AddMousePosition({ 260, 105 });
+	test.Step();
+	CHECK(test.b == 5.0f && test.changes == 1);    // 이미 끝에 있어도 나머지 값들은 끝으로 온다
+}
+
 TEST(DragFloatInput, FieldKeepsItsPlaceWhileEditing)
 {
 	Test::TestContext context;

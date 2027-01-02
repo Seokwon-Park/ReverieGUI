@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <string_view>
 
 #include "ReverieGUI/Context.h"
 #include "ReverieGUI/Widgets.h"
@@ -7,6 +8,8 @@
 // 위젯의 .cpp들이 함께 쓰는 모양 규칙. 라이브러리 안에서만 쓴다.
 namespace Reverie
 {
+	inline constexpr std::string_view MixedText = "\xE2\x80\x94";    // —. 한 칸이 대신하는 값들이 서로 다를 때
+
 	// 불투명도는 _from을 따른다
 	inline Color Mix(Color _from, Color _to, float _amount)
 	{

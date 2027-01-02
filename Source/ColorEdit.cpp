@@ -156,7 +156,7 @@ namespace Reverie
 		}
 	}
 
-	bool ColorEdit(Context& _context, std::string_view _label, std::span<float, 3> _rgb, Size _width)
+	bool ColorEdit(Context& _context, std::string_view _label, std::span<float, 3> _rgb, const ColorEditDesc& _desc)
 	{
 		constexpr std::string_view PopupName = "##Popup";
 		constexpr std::string_view Names[3] = { "##R", "##G", "##B" };
@@ -164,7 +164,7 @@ namespace Reverie
 		const Theme& theme = _context.GetTheme();
 		bool changed = false;
 
-		const BoxScope row(_context, { .width = _width, .gap = theme.gap, .alignY = Align::Center });
+		const BoxScope row(_context, { .width = _desc.width, .gap = theme.gap, .alignY = Align::Center });
 		AddFieldLabel(_context, _label);
 		_context.PushId(_label);
 
@@ -184,26 +184,31 @@ namespace Reverie
 			if (PickColor(_context, hsv))
 			{
 				const std::array<float, 3> next = ToRgb(hsv);
-				changed = next != current;
+				changed = next != current || _desc.mixed;
 				std::ranges::copy(next, _rgb.begin());
 			}
 			picked = { id, { _rgb[0], _rgb[1], _rgb[2] }, hsv.hue, hsv.saturation, hsv.value };
 		}
 
 		for (int i = 0; i < 3; ++i)
-			changed |= DragFloat(_context, Names[i], _rgb[static_cast<std::size_t>(i)], { .speed = 0.01f, .min = 0.0f, .max = 1.0f });
+			changed |= DragFloat(_context, Names[i], _rgb[static_cast<std::size_t>(i)], { .speed = 0.01f, .min = 0.0f, .max = 1.0f, .mixed = _desc.mixed && !changed });
 
 		const WidgetId swatchId = _context.GetId("##Swatch");
 		const WidgetId popupId = _context.GetId(PopupName);
 		if (_context.ControlBehavior(swatchId).clicked)
 			_context.OpenPopup(popupId, _context.GetLayoutRect(swatchId).value_or(LayoutRect{}).rect);
 		{
+			const bool mixed = _desc.mixed && !changed;
 			const BoxScope swatch(_context,
 			{
 				.width = Size::Fixed(SwatchWidth),
 				.height = Size::Fixed(GetControlHeight(_context)),
-				.style = { .background = Color::FromFloats(_rgb[0], _rgb[1], _rgb[2]), .border = _context.IsPopupOpen(popupId) ? theme.accent : theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding },
+				.alignX = Align::Center,
+				.alignY = Align::Center,
+				.style = { .background = mixed ? theme.field : Color::FromFloats(_rgb[0], _rgb[1], _rgb[2]), .border = _context.IsPopupOpen(popupId) ? theme.accent : theme.border, .borderThickness = theme.borderThickness, .rounding = theme.rounding },
 			}, swatchId);
+			if (mixed)
+				Text(_context, MixedText, theme.textDim);
 		}
 		_context.PopId();
 		return changed;

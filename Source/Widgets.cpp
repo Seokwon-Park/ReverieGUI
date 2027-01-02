@@ -713,7 +713,7 @@ namespace Reverie
 			const bool wasEditing = editor.GetId() == id;
 			if (!wasEditing)
 			{
-				editor.numberText = NumberText(_value, _desc.decimals).Get();
+				editor.numberText = _desc.mixed ? std::string_view() : NumberText(_value, _desc.decimals).Get();
 				editor.numberBefore = _value;
 			}
 
@@ -722,11 +722,12 @@ namespace Reverie
 			{
 				const std::optional<double> number = ParseNumber(editor.numberText);
 				const float before = _value;
-				if (number && editor.numberText != editor.GetOriginal())
+				const bool typed = number && editor.numberText != editor.GetOriginal();
+				if (typed)
 					SetFieldValue(_value, *number, _desc.min, _desc.max, _desc.decimals);
 				else
 					_value = editor.numberBefore;    // 보이는 자릿수보다 자세한 값도 그대로 돌아온다
-				changed = _value != before;
+				changed = _value != before || (_desc.mixed && typed);
 			}
 		}
 		else if (active)
@@ -739,14 +740,14 @@ namespace Reverie
 			{
 				// 끝에서 더 끌고 간 만큼 되돌아와야 하는 일이 없도록 모으는 값도 자른다
 				exact = std::clamp(exact + static_cast<double>(input.dragDelta.x) * _desc.speed, static_cast<double>(_desc.min), static_cast<double>(_desc.max));
-				changed = SetFieldValue(_value, exact, _desc.min, _desc.max, _desc.decimals);
+				changed = SetFieldValue(_value, exact, _desc.min, _desc.max, _desc.decimals) || _desc.mixed;
 			}
 		}
 		else if (const double steps = TakeSteps(_context, id); steps != 0.0)
 		{
 			// 1픽셀에 바뀌는 양이 보이는 자릿수보다 작아도 누를 때마다 바뀌어 보여야 한다
 			const double step = std::max(static_cast<double>(_desc.speed), std::pow(10.0, -_desc.decimals));
-			changed = SetFieldValue(_value, (std::isnan(_value) ? 0.0 : _value) + steps * step, _desc.min, _desc.max, _desc.decimals);
+			changed = SetFieldValue(_value, (std::isnan(_value) ? 0.0 : _value) + steps * step, _desc.min, _desc.max, _desc.decimals) || _desc.mixed;
 		}
 		const bool editing = _context.IsEditing(id);
 		if (state.hovered || state.held)
@@ -764,6 +765,8 @@ namespace Reverie
 		const BoxScope content(_context, { .width = Size::Grow(), .height = Size::Grow(), .alignX = Align::Center, .style = { .clip = true } });
 		if (editing)
 			AddEditingText(_context, id, _context.GetTextEditor().numberText);
+		else if (_desc.mixed && !changed)
+			Text(_context, MixedText, theme.textDim);
 		else
 			Text(_context, NumberText(_value, _desc.decimals).Get());
 		return changed;

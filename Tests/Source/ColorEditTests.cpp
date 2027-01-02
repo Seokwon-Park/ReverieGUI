@@ -16,6 +16,7 @@ namespace
 		float    rgb[3] = { 1.0f, 0.0f, 0.0f };
 		int      changes = 0;
 		bool     asBytes = false;    // 앱이 색을 바이트로 저장한다
+		bool     mixed = false;
 		WidgetId swatch = InvalidWidgetId;
 		WidgetId popup = InvalidWidgetId;
 		WidgetId green = InvalidWidgetId;
@@ -30,7 +31,7 @@ namespace
 				popup = context.GetId("##Popup");
 				green = context.GetId("##G");
 				context.PopId();
-				changes += ColorEdit(context, "Color", rgb);
+				changes += ColorEdit(context, "Color", rgb, { .mixed = mixed });
 				context.EndLayout();
 				if (asBytes)
 					for (float& channel : rgb)
@@ -101,6 +102,18 @@ TEST(ColorEdit, PadPicksSaturationAndValue)
 	desk.Frame();
 	CHECK(desk.IsNear(1.0f, 1.0f, 1.0f, 0.0001f));
 	desk.Release();
+}
+
+TEST(ColorEdit, MixedTakesSameColor)
+{
+	ColorDesk desk;
+	desk.mixed = true;
+	desk.Open();
+	CHECK(desk.changes == 0);    // 여는 것만으로는 바뀌지 않는다
+	const Vec2 top = desk.At("##Hue", 0.5f, 0.0f);
+	desk.Click(top.x, top.y);
+	CHECK(desk.IsNear(1.0f, 0.0f, 0.0f));
+	CHECK(desk.changes >= 1);    // 보여 주던 색과 같아도 나머지 색들이 바뀌어야 한다
 }
 
 TEST(ColorEdit, HueBarPicksEveryHue)
